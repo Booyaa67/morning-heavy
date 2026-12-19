@@ -1,25 +1,31 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <WiFiManager.h>
 #include <HTTPClient.h>
+#include <HTTPUpdate.h>
 #include <ArduinoJson.h>
 #include <ArduinoOTA.h>
 #include <time.h>
 #include "driver.h"   // Board/display pin definitions for Seeed_GFX
 #include "TFT_eSPI.h" // Provided by Seeed_GFX (includes EPaper)
 
-// --- Web App & Time Configuration ---
+// --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL       "https://sleep.morningheavy.com"
+#define PAIRING_CODE      "1234" // 4-digit code matching your web app publish call
 #define CURRENT_VERSION   "2.0.0"
+#define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
+#define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
+
 #define NTP_SERVER        "pool.ntp.org"
 #define GMT_OFFSET_SEC    -18000 // EST (UTC-5)
 #define DAYLIGHT_OFFSET   3600   // DST (+1h)
 
-// --- Default Schedule (Matches Web App: 22:30 -> 06:15) ---
-#define TARGET_BED_HOUR   22
-#define TARGET_BED_MIN    30
-#define TARGET_WAKE_HOUR  6
-#define TARGET_WAKE_MIN   15
+// --- Active Schedule (Updated dynamically by KV Relay) ---
+int targetBedHour   = 22;
+int targetBedMin    = 30;
+int targetWakeHour  = 6;
+int targetWakeMin   = 15;
 
 // --- Active Habit Toggles (Matches Web App Defaults) ---
 bool includeCaffeine = true;
@@ -55,11 +61,13 @@ int currentNounIdx = 0;
 String readingText = "When you arise in the morning, think of what a precious privilege it is to be alive—to breathe, to think, to enjoy, to love. Remember how much more productive it is to meet the day with gratitude than irritation.";
 String readingCite = "Marcus Aurelius, Meditations · Philosophy";
 
-// Debounce & Refresh
-const unsigned long DEBOUNCE_MS = 300;
-const unsigned long AUTO_REFRESH_MS = 15UL * 60UL * 1000UL;
-unsigned long lastBtnTime = 0;
+// Debounce & Refresh Intervals
+const unsigned long DEBOUNCE_MS      = 300;
+const unsigned long AUTO_REFRESH_MS  = 15UL * 60UL * 1000UL;      // 15 minutes (screen + KV poll)
+const unsigned long OTA_CHECK_MS     = 6UL * 60UL * 60UL * 1000UL; // 6 hours
+unsigned long lastBtnTime     = 0;
 unsigned long lastRefreshTime = 0;
+unsigned long lastOtaCheck    = 0;
 
 EPaper tft;
 
@@ -80,6 +88,128 @@ String getFormattedNow() {
   struct tm ti;
   if (!getLocalTime(&ti)) return "--:--";
   return formatClock(ti.tm_hour * 60 + ti.tm_min);
+}
+
+// Parse "HH:MM" into hour and minute
+bool parseHHMM(const String& s, int& hourOut, int& minOut) {
+  int colon = s.indexOf(':');
+  if (colon <= 0) return false;
+  hourOut = s.substring(0, colon).toInt();
+  minOut  = s.substring(colon + 1).toInt();
+  return (hourOut >= 0 && hourOut < 24 && minOut >= 0 && minOut < 60);
+}
+
+// --- Cloudflare KV Relay Pull ---
+bool pullScheduleFromRelay() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  String endpoint = String(WEB_APP_URL) + "/api/relay/pull?code=" + String(PAIRING_CODE);
+  http.begin(client, endpoint);
+  http.setTimeout(8000);
+
+  int code = http.GET();
+  if (code != 200) {
+    Serial.printf("Relay pull HTTP %d (no update)\n", code);
+    http.end();
+    return false;
+  }
+
+  String payload = http.getString();
+  http.end();
+
+  StaticJsonDocument<512> doc;
+  if (deserializeJson(doc, payload)) {
+    Serial.println("Relay JSON parse failed.");
+    return false;
+  }
+
+  // Accept either "bed"/"sleep" and "wake" keys
+  if (doc.containsKey("bed")) {
+    parseHHMM(doc["bed"].as<String>(), targetBedHour, targetBedMin);
+  } else if (doc.containsKey("sleep")) {
+    parseHHMM(doc["sleep"].as<String>(), targetBedHour, targetBedMin);
+  }
+  if (doc.containsKey("wake")) {
+    parseHHMM(doc["wake"].as<String>(), targetWakeHour, targetWakeMin);
+  }
+  if (doc.containsKey("caff")) includeCaffeine = doc["caff"].as<bool>();
+  if (doc.containsKey("alc"))  includeAlcohol  = doc["alc"].as<bool>();
+  if (doc.containsKey("work")) includeWorkout  = doc["work"].as<bool>();
+  if (doc.containsKey("nic"))  includeNicotine = doc["nic"].as<bool>();
+
+  Serial.printf("Relay updated schedule -> Bed %02d:%02d | Wake %02d:%02d\n",
+                targetBedHour, targetBedMin, targetWakeHour, targetWakeMin);
+  return true;
+}
+
+// --- GitHub Releases Auto-OTA ---
+void checkGitHubOTA() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  Serial.println("Checking GitHub Releases for OTA update...");
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.begin(client, GITHUB_VERSION_URL);
+  http.setTimeout(8000);
+
+  int code = http.GET();
+  if (code != 200) {
+    Serial.printf("OTA version check failed (HTTP %d)\n", code);
+    http.end();
+    return;
+  }
+
+  String payload = http.getString();
+  http.end();
+
+  StaticJsonDocument<256> doc;
+  if (deserializeJson(doc, payload)) {
+    Serial.println("OTA version.json parse failed.");
+    return;
+  }
+
+  String remoteVersion = doc["version"].as<String>();
+  if (remoteVersion.length() == 0 || remoteVersion == String(CURRENT_VERSION)) {
+    Serial.printf("Firmware is up to date (v%s).\n", CURRENT_VERSION);
+    return;
+  }
+
+  Serial.printf("New firmware available: v%s -> v%s. Updating...\n", CURRENT_VERSION, remoteVersion.c_str());
+
+  tft.fillScreen(TFT_WHITE);
+  tft.setTextColor(TFT_BLACK, TFT_WHITE);
+  tft.setTextSize(3);
+  tft.setCursor(30, 180);
+  tft.printf("Updating v%s -> v%s", CURRENT_VERSION, remoteVersion.c_str());
+  tft.setTextSize(2);
+  tft.setCursor(30, 230);
+  tft.print("Please keep power connected...");
+  tft.update();
+
+  WiFiClientSecure otaClient;
+  otaClient.setInsecure();
+  httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  t_httpUpdate_return ret = httpUpdate.update(otaClient, GITHUB_FIRMWARE_URL);
+
+  switch (ret) {
+    case HTTP_UPDATE_FAILED:
+      Serial.printf("OTA failed (%d): %s\n", httpUpdate.getLastError(), httpUpdate.getLastErrorString().c_str());
+      break;
+    case HTTP_UPDATE_NO_UPDATES:
+      Serial.println("OTA: No updates.");
+      break;
+    case HTTP_UPDATE_OK:
+      Serial.println("OTA OK! Rebooting...");
+      ESP.restart();
+      break;
+  }
 }
 
 void fetchMorningReading() {
@@ -133,7 +263,7 @@ void drawWordWrapped(const String& text, int x, int y, int maxWidth, int lineHei
   }
 }
 
-void drawHeader(const char* subtitle) {
+void drawHeader(const String& subtitle) {
   tft.fillScreen(TFT_WHITE);
   tft.setTextColor(TFT_BLACK, TFT_WHITE);
   tft.setTextSize(3);
@@ -153,7 +283,7 @@ void drawFooter(const char* statusMsg) {
   tft.setCursor(25, 418);
   tft.print("Green: Mode  |  White 1: Shuffle  |  White 2: Reading");
   tft.setCursor(25, 444);
-  tft.printf("%s  |  v%s  |  Zero Storage", statusMsg, CURRENT_VERSION);
+  tft.printf("%s  |  v%s  |  Code %s", statusMsg, CURRENT_VERSION, PAIRING_CODE);
   tft.update();
 }
 
@@ -171,11 +301,11 @@ void drawRow(int y, const char* title, const char* sub, const String& timeStr) {
 }
 
 void renderScreen() {
-  int bedMin  = TARGET_BED_HOUR * 60 + TARGET_BED_MIN;
-  int wakeMin = TARGET_WAKE_HOUR * 60 + TARGET_WAKE_MIN;
+  int bedMin  = targetBedHour * 60 + targetBedMin;
+  int wakeMin = targetWakeHour * 60 + targetWakeMin;
 
   if (currentMode == MODE_EVENING) {
-    drawHeader("Evening Wind-Down Protocol (Target Bed: 10:30 PM)");
+    drawHeader("Evening Wind-Down (Target Bed: " + formatClock(bedMin) + ")");
     int y = 90;
     if (includeCaffeine) {
       drawRow(y, "Caffeine Cutoff", "-10h • Protect slow-wave deep sleep", formatClock(bedMin - 600));
@@ -203,7 +333,7 @@ void renderScreen() {
     drawFooter("Evening Protocol");
 
   } else if (currentMode == MODE_MORNING) {
-    drawHeader("Morning Anchors (Target Wake: 6:15 AM)");
+    drawHeader("Morning Anchors (Target Wake: " + formatClock(wakeMin) + ")");
     int y = 100;
     drawRow(y, "Sunlight & Water", "+10m • 16 oz water & 10-15m outdoor light", formatClock(wakeMin + 10));
     y += 65;
@@ -278,9 +408,12 @@ void setup() {
     configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET, NTP_SERVER);
     delay(1500);
     setupOTA();
+    checkGitHubOTA();
+    pullScheduleFromRelay();
   }
 
   lastRefreshTime = millis();
+  lastOtaCheck    = millis();
   renderScreen();
 }
 
@@ -313,7 +446,13 @@ void loop() {
 
   if (nowMs - lastRefreshTime >= AUTO_REFRESH_MS) {
     lastRefreshTime = nowMs;
+    pullScheduleFromRelay();
     renderScreen();
+  }
+
+  if (nowMs - lastOtaCheck >= OTA_CHECK_MS) {
+    lastOtaCheck = nowMs;
+    checkGitHubOTA();
   }
 
   delay(20);
