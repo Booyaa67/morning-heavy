@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.2"
+#define CURRENT_VERSION     "2.1.3"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -23,34 +23,36 @@
 // --- Unique Hardware-Derived Pairing Code ---
 String pairingCode = "0000"; // Generated from ESP32-S3 eFuse MAC on boot
 
-// --- Active Schedule (Updated dynamically by KV Relay) ---
+// --- Active Schedule (Updated by KV Relay or On-Device Adjuster) ---
 int targetBedHour   = 22;
 int targetBedMin    = 30;
 int targetWakeHour  = 6;
 int targetWakeMin   = 15;
 
-// --- Active Habit Toggles (Matches Web App Defaults) ---
+// --- Active Habit Toggles ---
 bool includeCaffeine = true;
 bool includeAlcohol  = true;
 bool includeWorkout  = false;
 bool includeNicotine = false;
 
 // --- Hardware Button & Buzzer Pins ---
-#define BTN_PHASE    3  // Green button: Short press = Mode, Hold 2s = Force Sync
-#define BTN_SHUFFLE  5  // White button 1: Next Cognitive Shuffle Noun
-#define BTN_READING  4  // White button 2: Refresh Morning Quiet-Hours Reading
-#define BUZZER_PIN   45 // Built-in piezo buzzer for instant click feedback
+#define BTN_PHASE    3  // Green: Short = Mode/Next/Save, Hold 2s = Force KV Sync
+#define BTN_SHUFFLE  5  // White 1: Shuffle (or -15m in Adjust mode)
+#define BTN_READING  4  // White 2: Reading (or +15m in Adjust mode), Hold 2s = Adjust Time
+#define BUZZER_PIN   45 // Built-in piezo buzzer
 
 // --- Display Modes ---
 enum ViewMode {
   MODE_EVENING,
   MODE_MORNING,
   MODE_SHUFFLE,
-  MODE_READING
+  MODE_READING,
+  MODE_SET_WAKE,
+  MODE_SET_BED
 };
 ViewMode currentMode = MODE_EVENING;
 
-// --- Cognitive Shuffle Nouns (Exact match from Web App) ---
+// --- Cognitive Shuffle Nouns ---
 const char* NOUNS[] = {
   "Velvet cushion", "Pine needle", "Lighthouse", "Amber jar", "Morning dew",
   "Saddle stitch", "Willow bark", "Copper kettle", "River pebble", "Cedar box",
@@ -60,26 +62,28 @@ const char* NOUNS[] = {
 const int NUM_NOUNS = sizeof(NOUNS) / sizeof(NOUNS[0]);
 int currentNounIdx = 0;
 
-// --- Fallback Morning Reading (Exact match from Web App) ---
-String readingText = "When you arise in the morning, think of what a precious privilege it is to be alive—to breathe, to think, to enjoy, to love. Remember how much more productive it is to meet the day with gratitude than irritation.";
-String readingCite = "Marcus Aurelius, Meditations · Philosophy";
+// --- Fallback Morning Reading ---
+String readingText = "Start your morning with quiet stillness before checking screens. Let natural light, water, and movement set your pace for the day.";
+String readingCite = "Morning Heavy · Quiet Hours";
 
 // Debounce, Long-Press & Refresh Intervals
-const unsigned long DEBOUNCE_MS      = 300;
+const unsigned long DEBOUNCE_MS      = 250;
 const unsigned long LONG_PRESS_MS    = 2000;                      // 2 seconds
-const unsigned long AUTO_REFRESH_MS  = 15UL * 60UL * 1000UL;      // 15 minutes (screen + KV poll)
+const unsigned long AUTO_REFRESH_MS  = 15UL * 60UL * 1000UL;      // 15 minutes
 const unsigned long OTA_CHECK_MS     = 6UL * 60UL * 60UL * 1000UL; // 6 hours
 
-unsigned long lastBtnTime       = 0;
-unsigned long lastRefreshTime   = 0;
-unsigned long lastOtaCheck      = 0;
-unsigned long greenPressStart   = 0;
-bool          greenLongHandled  = false;
+unsigned long lastBtnTime        = 0;
+unsigned long lastRefreshTime    = 0;
+unsigned long lastOtaCheck       = 0;
+unsigned long greenPressStart    = 0;
+bool          greenLongHandled   = false;
+unsigned long white2PressStart   = 0;
+bool          white2LongHandled  = false;
 
 EPaper tft;
 
 // --- Instant Tactile Feedback ---
-void beepClick(int durationMs = 40) {
+void beepClick(int durationMs = 35) {
   tone(BUZZER_PIN, 2200, durationMs);
 }
 
@@ -102,13 +106,18 @@ String formatClock(int totalMins) {
   return String(buf);
 }
 
+void shiftTime(int& hour, int& minute, int deltaMins) {
+  int total = ((hour * 60 + minute + deltaMins) % 1440 + 1440) % 1440;
+  hour   = total / 60;
+  minute = total % 60;
+}
+
 String getFormattedNow() {
   struct tm ti;
   if (!getLocalTime(&ti)) return "--:--";
   return formatClock(ti.tm_hour * 60 + ti.tm_min);
 }
 
-// Parse "HH:MM" into hour and minute
 bool parseHHMM(const String& s, int& hourOut, int& minOut) {
   int colon = s.indexOf(':');
   if (colon <= 0) return false;
@@ -145,7 +154,6 @@ bool pullScheduleFromRelay() {
     return false;
   }
 
-  // Accept either "bed"/"sleep" and "wake" keys
   if (doc.containsKey("bed")) {
     parseHHMM(doc["bed"].as<String>(), targetBedHour, targetBedMin);
   } else if (doc.containsKey("sleep")) {
@@ -295,12 +303,13 @@ void drawHeader(const String& subtitle) {
   tft.drawLine(25, 76, 775, 76, TFT_BLACK);
 }
 
-void drawFooter(const char* statusMsg) {
+void drawFooter(const char* statusMsg, const char* hintLine = "Green: Mode (Hold: Sync) | W1: Shuffle | W2: Read (Hold: Set Time)") {
   tft.drawLine(25, 405, 775, 405, TFT_BLACK);
+  tft.setTextSize(1);
+  tft.setCursor(25, 420);
+  tft.print(hintLine);
   tft.setTextSize(2);
-  tft.setCursor(25, 418);
-  tft.print("Green: Mode (Hold: Sync) | W1: Shuffle | W2: Reading");
-  tft.setCursor(25, 444);
+  tft.setCursor(25, 442);
   tft.printf("%s  |  v%s  |  Code %s", statusMsg, CURRENT_VERSION, pairingCode.c_str());
   tft.update();
 }
@@ -389,6 +398,34 @@ void renderScreen() {
     tft.setCursor(40, 360);
     tft.print("— " + readingCite);
     drawFooter("Live Reading Ready");
+
+  } else if (currentMode == MODE_SET_WAKE) {
+    drawHeader("Adjust Target Wake Time");
+    tft.drawRect(140, 130, 520, 180, TFT_BLACK);
+    tft.setTextSize(6);
+    String wStr = formatClock(wakeMin);
+    int wX = (800 - (int)(wStr.length() * 36)) / 2;
+    tft.setCursor(wX, 195);
+    tft.print(wStr);
+
+    tft.setTextSize(2);
+    tft.setCursor(185, 345);
+    tft.print("W1: -15m   |   W2: +15m   |   Green: Next");
+    drawFooter("Set Wake Time", "Green: Switch to Adjust Bedtime  |  White 1: -15 min  |  White 2: +15 min");
+
+  } else if (currentMode == MODE_SET_BED) {
+    drawHeader("Adjust Target Bedtime");
+    tft.drawRect(140, 130, 520, 180, TFT_BLACK);
+    tft.setTextSize(6);
+    String bStr = formatClock(bedMin);
+    int bX = (800 - (int)(bStr.length() * 36)) / 2;
+    tft.setCursor(bX, 195);
+    tft.print(bStr);
+
+    tft.setTextSize(2);
+    tft.setCursor(185, 345);
+    tft.print("W1: -15m   |   W2: +15m   |   Green: Save");
+    drawFooter("Set Bedtime", "Green: Save & Exit to Schedule  |  White 1: -15 min  |  White 2: +15 min");
   }
 }
 
@@ -450,7 +487,7 @@ void loop() {
 
   unsigned long nowMs = millis();
 
-  // --- Green button: Short press (<2s) = toggle mode, Long press (2s) = force KV sync ---
+  // --- Green button: Short = Mode/Next/Save, Hold 2s = Force KV sync ---
   if (digitalRead(BTN_PHASE) == LOW) {
     if (greenPressStart == 0) {
       greenPressStart  = nowMs;
@@ -458,7 +495,7 @@ void loop() {
     } else if (!greenLongHandled && (nowMs - greenPressStart >= LONG_PRESS_MS)) {
       greenLongHandled = true;
       beepDouble();
-      Serial.println("Long press detected: forcing KV relay sync...");
+      Serial.println("Long press Green: forcing KV relay sync...");
       pullScheduleFromRelay();
       lastRefreshTime = nowMs;
       renderScreen();
@@ -468,8 +505,13 @@ void loop() {
       if (!greenLongHandled && (nowMs - lastBtnTime > DEBOUNCE_MS)) {
         beepClick();
         lastBtnTime = nowMs;
-        currentMode = (currentMode == MODE_EVENING) ? MODE_MORNING : MODE_EVENING;
-        Serial.printf("Switched view -> %d\n", currentMode);
+        if (currentMode == MODE_SET_WAKE) {
+          currentMode = MODE_SET_BED;
+        } else if (currentMode == MODE_SET_BED) {
+          currentMode = MODE_MORNING; // Save & show recalculated anchors
+        } else {
+          currentMode = (currentMode == MODE_EVENING) ? MODE_MORNING : MODE_EVENING;
+        }
         lastRefreshTime = nowMs;
         renderScreen();
       }
@@ -478,30 +520,66 @@ void loop() {
     }
   }
 
-  // --- White 1 (Shuffle) & White 2 (Reading) ---
+  // --- White 2 button: Hold 2s = Enter Adjust Time mode, Short = +15m (in Adjust) or Reading ---
+  if (digitalRead(BTN_READING) == LOW) {
+    if (white2PressStart == 0) {
+      white2PressStart  = nowMs;
+      white2LongHandled = false;
+    } else if (!white2LongHandled && (nowMs - white2PressStart >= LONG_PRESS_MS)) {
+      white2LongHandled = true;
+      beepDouble();
+      currentMode = MODE_SET_WAKE;
+      Serial.println("Long press White 2: entering Adjust Time mode...");
+      lastRefreshTime = nowMs;
+      renderScreen();
+    }
+  } else {
+    if (white2PressStart > 0) {
+      if (!white2LongHandled && (nowMs - lastBtnTime > DEBOUNCE_MS)) {
+        beepClick();
+        lastBtnTime = nowMs;
+        if (currentMode == MODE_SET_WAKE) {
+          shiftTime(targetWakeHour, targetWakeMin, 15);
+        } else if (currentMode == MODE_SET_BED) {
+          shiftTime(targetBedHour, targetBedMin, 15);
+        } else {
+          currentMode = MODE_READING;
+          fetchMorningReading();
+        }
+        lastRefreshTime = nowMs;
+        renderScreen();
+      }
+      white2PressStart  = 0;
+      white2LongHandled = false;
+    }
+  }
+
+  // --- White 1 button: -15m (in Adjust) or Next Cognitive Shuffle noun ---
   if (nowMs - lastBtnTime > DEBOUNCE_MS) {
     if (digitalRead(BTN_SHUFFLE) == LOW) {
       beepClick();
       lastBtnTime = nowMs;
-      currentMode = MODE_SHUFFLE;
-      currentNounIdx = (currentNounIdx + 1) % NUM_NOUNS;
-      Serial.printf("Cognitive Shuffle -> %s\n", NOUNS[currentNounIdx]);
-      lastRefreshTime = nowMs;
-      renderScreen();
-    } else if (digitalRead(BTN_READING) == LOW) {
-      beepClick();
-      lastBtnTime = nowMs;
-      currentMode = MODE_READING;
-      fetchMorningReading();
+      if (currentMode == MODE_SET_WAKE) {
+        shiftTime(targetWakeHour, targetWakeMin, -15);
+      } else if (currentMode == MODE_SET_BED) {
+        shiftTime(targetBedHour, targetBedMin, -15);
+      } else {
+        currentMode = MODE_SHUFFLE;
+        currentNounIdx = (currentNounIdx + 1) % NUM_NOUNS;
+        Serial.printf("Cognitive Shuffle -> %s\n", NOUNS[currentNounIdx]);
+      }
       lastRefreshTime = nowMs;
       renderScreen();
     }
   }
 
-  if (nowMs - lastRefreshTime >= AUTO_REFRESH_MS) {
-    lastRefreshTime = nowMs;
-    pullScheduleFromRelay();
-    renderScreen();
+  // --- Auto-refresh KV relay only when not actively adjusting times ---
+  if (currentMode != MODE_SET_WAKE && currentMode != MODE_SET_BED) {
+    if (nowMs - lastRefreshTime >= AUTO_REFRESH_MS) {
+      lastRefreshTime = nowMs;
+      pullScheduleFromRelay();
+      renderScreen();
+    }
   }
 
   if (nowMs - lastOtaCheck >= OTA_CHECK_MS) {
