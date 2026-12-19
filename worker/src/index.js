@@ -13,6 +13,85 @@ export default {
       return JSON.stringify(result);
     }
 
+    // --- Relay Publish (called by the web app) ---
+    if (request.method === 'POST' && url.pathname === '/api/relay/publish') {
+      try {
+        if (!env.SCHEDULES) {
+          return new Response(JSON.stringify({ error: "KV binding 'SCHEDULES' is missing in settings." }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+
+        const body = await request.json();
+        const code = String(body.code || '').trim();
+
+        if (!/^\d{4}$/.test(code)) {
+          return new Response(JSON.stringify({ error: 'Code must be 4 digits' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+
+        const payload = JSON.stringify({
+          ...body,
+          updatedAt: new Date().toISOString()
+        });
+
+        // Store for 7 days (604800 seconds) so old codes clean up automatically
+        await env.SCHEDULES.put(`code:${code}`, payload, { expirationTtl: 604800 });
+
+        return new Response(JSON.stringify({ ok: true, code }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*'
+          }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: 'Invalid JSON payload' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // --- Relay Pull (polled by the E1001) ---
+    if (request.method === 'GET' && url.pathname === '/api/relay/pull') {
+      if (!env.SCHEDULES) {
+        return new Response(JSON.stringify({ error: "KV binding 'SCHEDULES' is missing in settings." }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      const code = String(url.searchParams.get('code') || '').trim();
+
+      if (!/^\d{4}$/.test(code)) {
+        return new Response(JSON.stringify({ error: 'Missing or invalid 4-digit code' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      const data = await env.SCHEDULES.get(`code:${code}`);
+      if (!data) {
+        return new Response(JSON.stringify({ error: 'No schedule found for that code' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      return new Response(data, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*'
+        }
+      });
+    }
+
     // Stateless Edge Endpoint: Serves .ics with true HTTP text/calendar headers (zero storage)
     if (url.pathname === '/api/calendar.ics') {
       const bed = url.searchParams.get('bed') || '22:30';
@@ -267,7 +346,7 @@ const HTML_CONTENT = [
   '  <meta charset="UTF-8">',
   '  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">',
   '  <title>Morning Heavy - Circadian Rest Companion</title>',
-  '  <link rel="icon" type="image/png" href="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781">',
+  '  <link rel="icon" type="image/png" href="[https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781](https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781)">',
   '  <style>',
   '    :root { --bg: #090d16; --card-bg: #111827; --border: #1f293d; --accent: #38bdf8; --morning: #fbbf24; --text: #f1f5f9; --text-muted: #94a3b8; }',
   '    * { box-sizing: border-box; }',
@@ -407,22 +486,22 @@ const HTML_CONTENT = [
   '  <div class="container">',
   '    <header>',
   '      <div class="header-top">',
-  '        <a href="https://sleep.morningheavy.com" class="logo-container" title="Morning Heavy App Home">',
-  '          <img src="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781" alt="Morning Heavy" class="logo-img">',
+  '        <a href="[https://sleep.morningheavy.com](https://sleep.morningheavy.com)" class="logo-container" title="Morning Heavy App Home">',
+  '          <img src="[https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781](https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781)" alt="Morning Heavy" class="logo-img">',
   '          <span>Morning Heavy</span>',
   '        </a>',
   '        <div class="badge"><span>●</span> Zero Storage</div>',
   '      </div>',
   '      <div class="header-links">',
   '        <button type="button" id="open-guide-btn" class="nav-link">How It Works</button>',
-  '        <a href="https://morningheavy.com" target="_blank" rel="noopener noreferrer" class="nav-link">Visit Morning Heavy ↗</a>',
+  '        <a href="[https://morningheavy.com](https://morningheavy.com)" target="_blank" rel="noopener noreferrer" class="nav-link">Visit Morning Heavy ↗</a>',
   '      </div>',
   '    </header>',
   '    <main class="main-grid">',
   '      <section class="card" id="calculator-card">',
   '        <div class="card-header-row">',
   '          <h3>Circadian Rhythm Calculator</h3>',
-  '          <a href="https://morningheavy.com/blogs/morning-routine/how-to-reverse-engineer-your-best-sleep-inside-the-circadian-rhythm-calculator" target="_blank" rel="noopener noreferrer" style="font-size: 0.74rem; color: var(--accent); text-decoration: none; white-space: nowrap;">Why These Times? ↗</a>',
+  '          <a href="[https://morningheavy.com/blogs/morning-routine/how-to-reverse-engineer-your-best-sleep-inside-the-circadian-rhythm-calculator](https://morningheavy.com/blogs/morning-routine/how-to-reverse-engineer-your-best-sleep-inside-the-circadian-rhythm-calculator)" target="_blank" rel="noopener noreferrer" style="font-size: 0.74rem; color: var(--accent); text-decoration: none; white-space: nowrap;">Why These Times? ↗</a>',
   '        </div>',
   '        <p class="calc-intro">Map your biological anchors—then sync to your calendar or print for your nightstand.</p>',
   '        <div class="segmented-control">',
@@ -500,7 +579,7 @@ const HTML_CONTENT = [
   '          </button>',
   '        </div>',
   '        <div id="android-cal-hint" class="android-hint-box">',
-  '          <strong>Android Chrome Tip:</strong> Tap <strong>Open</strong> on the downloaded <code>morning-heavy-24h-rhythm.ics</code> notification to import into Samsung/Device Calendar, or import via <a href="https://calendar.google.com/calendar/u/0/r/settings/export" target="_blank" rel="noopener noreferrer" style="color: var(--accent);">Google Calendar Import ↗</a>.',
+  '          <strong>Android Chrome Tip:</strong> Tap <strong>Open</strong> on the downloaded <code>morning-heavy-24h-rhythm.ics</code> notification to import into Samsung/Device Calendar, or import via <a href="[https://calendar.google.com/calendar/u/0/r/settings/export](https://calendar.google.com/calendar/u/0/r/settings/export)" target="_blank" rel="noopener noreferrer" style="color: var(--accent);">Google Calendar Import ↗</a>.',
   '        </div>',
   '      </section>',
   '      <div class="tools-column">',
@@ -573,7 +652,7 @@ const HTML_CONTENT = [
   '    </main>',
   '    <footer>',
   '      <span>100% Client-Side & Ephemeral &bull; Zero tracking cookies or persistence</span>',
-  '      <span><button type="button" id="footer-guide-btn" class="link-btn">Open User Guide</button> &bull; <a href="https://morningheavy.com/blogs/news/why-we-built-the-anti-tracking-sleep-app-inside-the-morning-heavy-companion-by-robert-the-morning-heavy-team" target="_blank" rel="noopener noreferrer">Our Philosophy ↗</a></span>',
+  '      <span><button type="button" id="footer-guide-btn" class="link-btn">Open User Guide</button> &bull; <a href="[https://morningheavy.com/blogs/news/why-we-built-the-anti-tracking-sleep-app-inside-the-morning-heavy-companion-by-robert-the-morning-heavy-team](https://morningheavy.com/blogs/news/why-we-built-the-anti-tracking-sleep-app-inside-the-morning-heavy-companion-by-robert-the-morning-heavy-team)" target="_blank" rel="noopener noreferrer">Our Philosophy ↗</a></span>',
   '    </footer>',
   '  </div>',
   '  <!-- Detailed In-App User Guide Modal -->',
@@ -617,7 +696,7 @@ const HTML_CONTENT = [
   '        <p>Tap a 1&ndash;5 star rating and select your current barrier (such as <em>Racing Thoughts</em> or <em>Woke Up Mid-Night</em>), or ask <strong>Luna</strong> a specific timing question (e.g., <em>&ldquo;Had espresso at 4 PM, how should I adjust?&rdquo;</em>) for an immediate, science-grounded somatic action protocol.</p>',
   '      </div>',
   '      <div class="guide-footer-actions">',
-  '        <a href="https://morningheavy.com/blogs/news/why-we-built-the-anti-tracking-sleep-app-inside-the-morning-heavy-companion-by-robert-the-morning-heavy-team" target="_blank" rel="noopener noreferrer" class="action-btn" style="text-decoration: none;">Read Full Science Essay ↗</a>',
+  '        <a href="[https://morningheavy.com/blogs/news/why-we-built-the-anti-tracking-sleep-app-inside-the-morning-heavy-companion-by-robert-the-morning-heavy-team](https://morningheavy.com/blogs/news/why-we-built-the-anti-tracking-sleep-app-inside-the-morning-heavy-companion-by-robert-the-morning-heavy-team)" target="_blank" rel="noopener noreferrer" class="action-btn" style="text-decoration: none;">Read Full Science Essay ↗</a>',
   '        <button type="button" id="done-guide-btn" class="btn-primary" style="flex: 1;">Got It</button>',
   '      </div>',
   '    </div>',
