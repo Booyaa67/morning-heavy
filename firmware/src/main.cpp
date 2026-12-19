@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.1"
+#define CURRENT_VERSION     "2.1.2"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -36,7 +36,7 @@ bool includeWorkout  = false;
 bool includeNicotine = false;
 
 // --- Hardware Button & Buzzer Pins ---
-#define BTN_PHASE    3  // Green button: Toggle Evening / Morning
+#define BTN_PHASE    3  // Green button: Short press = Mode, Hold 2s = Force Sync
 #define BTN_SHUFFLE  5  // White button 1: Next Cognitive Shuffle Noun
 #define BTN_READING  4  // White button 2: Refresh Morning Quiet-Hours Reading
 #define BUZZER_PIN   45 // Built-in piezo buzzer for instant click feedback
@@ -64,19 +64,29 @@ int currentNounIdx = 0;
 String readingText = "When you arise in the morning, think of what a precious privilege it is to be alive—to breathe, to think, to enjoy, to love. Remember how much more productive it is to meet the day with gratitude than irritation.";
 String readingCite = "Marcus Aurelius, Meditations · Philosophy";
 
-// Debounce & Refresh Intervals
+// Debounce, Long-Press & Refresh Intervals
 const unsigned long DEBOUNCE_MS      = 300;
+const unsigned long LONG_PRESS_MS    = 2000;                      // 2 seconds
 const unsigned long AUTO_REFRESH_MS  = 15UL * 60UL * 1000UL;      // 15 minutes (screen + KV poll)
 const unsigned long OTA_CHECK_MS     = 6UL * 60UL * 60UL * 1000UL; // 6 hours
-unsigned long lastBtnTime     = 0;
-unsigned long lastRefreshTime = 0;
-unsigned long lastOtaCheck    = 0;
+
+unsigned long lastBtnTime       = 0;
+unsigned long lastRefreshTime   = 0;
+unsigned long lastOtaCheck      = 0;
+unsigned long greenPressStart   = 0;
+bool          greenLongHandled  = false;
 
 EPaper tft;
 
 // --- Instant Tactile Feedback ---
 void beepClick(int durationMs = 40) {
   tone(BUZZER_PIN, 2200, durationMs);
+}
+
+void beepDouble() {
+  tone(BUZZER_PIN, 2200, 50);
+  delay(90);
+  tone(BUZZER_PIN, 2600, 70);
 }
 
 // --- Helpers ---
@@ -289,7 +299,7 @@ void drawFooter(const char* statusMsg) {
   tft.drawLine(25, 405, 775, 405, TFT_BLACK);
   tft.setTextSize(2);
   tft.setCursor(25, 418);
-  tft.print("Green: Mode  |  White 1: Shuffle  |  White 2: Reading");
+  tft.print("Green: Mode (Hold: Sync) | W1: Shuffle | W2: Reading");
   tft.setCursor(25, 444);
   tft.printf("%s  |  v%s  |  Code %s", statusMsg, CURRENT_VERSION, pairingCode.c_str());
   tft.update();
@@ -439,15 +449,38 @@ void loop() {
   ArduinoOTA.handle();
 
   unsigned long nowMs = millis();
-  if (nowMs - lastBtnTime > DEBOUNCE_MS) {
-    if (digitalRead(BTN_PHASE) == LOW) {
-      beepClick();
-      lastBtnTime = nowMs;
-      currentMode = (currentMode == MODE_EVENING) ? MODE_MORNING : MODE_EVENING;
-      Serial.printf("Switched view -> %d\n", currentMode);
+
+  // --- Green button: Short press (<2s) = toggle mode, Long press (2s) = force KV sync ---
+  if (digitalRead(BTN_PHASE) == LOW) {
+    if (greenPressStart == 0) {
+      greenPressStart  = nowMs;
+      greenLongHandled = false;
+    } else if (!greenLongHandled && (nowMs - greenPressStart >= LONG_PRESS_MS)) {
+      greenLongHandled = true;
+      beepDouble();
+      Serial.println("Long press detected: forcing KV relay sync...");
+      pullScheduleFromRelay();
       lastRefreshTime = nowMs;
       renderScreen();
-    } else if (digitalRead(BTN_SHUFFLE) == LOW) {
+    }
+  } else {
+    if (greenPressStart > 0) {
+      if (!greenLongHandled && (nowMs - lastBtnTime > DEBOUNCE_MS)) {
+        beepClick();
+        lastBtnTime = nowMs;
+        currentMode = (currentMode == MODE_EVENING) ? MODE_MORNING : MODE_EVENING;
+        Serial.printf("Switched view -> %d\n", currentMode);
+        lastRefreshTime = nowMs;
+        renderScreen();
+      }
+      greenPressStart  = 0;
+      greenLongHandled = false;
+    }
+  }
+
+  // --- White 1 (Shuffle) & White 2 (Reading) ---
+  if (nowMs - lastBtnTime > DEBOUNCE_MS) {
+    if (digitalRead(BTN_SHUFFLE) == LOW) {
       beepClick();
       lastBtnTime = nowMs;
       currentMode = MODE_SHUFFLE;
