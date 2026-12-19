@@ -13,7 +13,7 @@
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL       "https://sleep.morningheavy.com"
 #define PAIRING_CODE      "1234" // 4-digit code matching your web app publish call
-#define CURRENT_VERSION   "2.0.0"
+#define CURRENT_VERSION   "2.0.1"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -33,10 +33,11 @@ bool includeAlcohol  = true;
 bool includeWorkout  = false;
 bool includeNicotine = false;
 
-// --- Hardware Button Pins (Active LOW) ---
-#define BTN_PHASE   3 // Green button: Toggle Evening / Morning / Shuffle / Reading
-#define BTN_SHUFFLE 4 // White button 1: Next Cognitive Shuffle Noun
-#define BTN_READING 5 // White button 2: Refresh Morning Quiet-Hours Reading
+// --- Hardware Button & Buzzer Pins ---
+#define BTN_PHASE    3  // Green button: Toggle Evening / Morning
+#define BTN_SHUFFLE  5  // White button 1: Next Cognitive Shuffle Noun
+#define BTN_READING  4  // White button 2: Refresh Morning Quiet-Hours Reading
+#define BUZZER_PIN   45 // Built-in piezo buzzer for instant click feedback
 
 // --- Display Modes ---
 enum ViewMode {
@@ -70,6 +71,11 @@ unsigned long lastRefreshTime = 0;
 unsigned long lastOtaCheck    = 0;
 
 EPaper tft;
+
+// --- Instant Tactile Feedback ---
+void beepClick(int durationMs = 40) {
+  tone(BUZZER_PIN, 2200, durationMs);
+}
 
 // --- Helpers ---
 String formatClock(int totalMins) {
@@ -391,6 +397,7 @@ void setup() {
   pinMode(BTN_PHASE, INPUT_PULLUP);
   pinMode(BTN_SHUFFLE, INPUT_PULLUP);
   pinMode(BTN_READING, INPUT_PULLUP);
+  pinMode(BUZZER_PIN, OUTPUT);
 
   tft.begin();
   tft.setRotation(0);
@@ -423,12 +430,14 @@ void loop() {
   unsigned long nowMs = millis();
   if (nowMs - lastBtnTime > DEBOUNCE_MS) {
     if (digitalRead(BTN_PHASE) == LOW) {
+      beepClick();
       lastBtnTime = nowMs;
       currentMode = (currentMode == MODE_EVENING) ? MODE_MORNING : MODE_EVENING;
       Serial.printf("Switched view -> %d\n", currentMode);
       lastRefreshTime = nowMs;
       renderScreen();
     } else if (digitalRead(BTN_SHUFFLE) == LOW) {
+      beepClick();
       lastBtnTime = nowMs;
       currentMode = MODE_SHUFFLE;
       currentNounIdx = (currentNounIdx + 1) % NUM_NOUNS;
@@ -436,6 +445,7 @@ void loop() {
       lastRefreshTime = nowMs;
       renderScreen();
     } else if (digitalRead(BTN_READING) == LOW) {
+      beepClick();
       lastBtnTime = nowMs;
       currentMode = MODE_READING;
       fetchMorningReading();
