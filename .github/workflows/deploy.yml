@@ -31,6 +31,12 @@ jobs:
       - name: Build E1001 Firmware
         working-directory: firmware
         run: pio run
+      - name: Auto-Generate version.json from main.cpp
+        run: |
+          VER=$(grep -oE '#define CURRENT_VERSION[[:space:]]+"[^"]+"' firmware/src/main.cpp | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          echo "Detected firmware version: $VER"
+          printf '{\n  "version": "%s",\n  "url": "https://github.com/%s/releases/download/latest/firmware.bin"\n}\n' "$VER" "${{ github.repository }}" > firmware/version.json
+          cat firmware/version.json
       - name: Find Firmware Binary
         run: find . -name "*.bin" -ls
       - name: Upload Release Binary
