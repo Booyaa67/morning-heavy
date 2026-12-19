@@ -13,7 +13,7 @@
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL       "https://sleep.morningheavy.com"
 #define PAIRING_CODE      "1234" // 4-digit code matching your web app publish call
-#define CURRENT_VERSION   "2.0.1"
+#define CURRENT_VERSION   "2.1.0"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
