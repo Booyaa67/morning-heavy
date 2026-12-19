@@ -1,0 +1,997 @@
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    // Helper: Safely parse text from Workers AI regardless of return schema
+    function extractAiText(result) {
+      if (!result) return '';
+      if (typeof result === 'string') return result;
+      if (typeof result.response === 'string') return result.response;
+      if (Array.isArray(result.choices) && result.choices[0]?.message?.content) {
+        return result.choices[0].message.content;
+      }
+      return JSON.stringify(result);
+    }
+
+    // Stateless Edge Endpoint: Serves .ics with true HTTP text/calendar headers (zero storage)
+    if (url.pathname === '/api/calendar.ics') {
+      const bed = url.searchParams.get('bed') || '22:30';
+      const wake = url.searchParams.get('wake') || '06:15';
+      const caff = url.searchParams.get('caff') !== '0';
+      const alc = url.searchParams.get('alc') !== '0';
+      const work = url.searchParams.get('work') === '1';
+      const nic = url.searchParams.get('nic') === '1';
+      const tzOffset = parseInt(url.searchParams.get('tz') || '0', 10);
+
+      const [bedH, bedM] = bed.split(':').map(Number);
+      const [wakeH, wakeM] = wake.split(':').map(Number);
+
+      const nowUtc = new Date();
+      const userNow = new Date(nowUtc.getTime() - tzOffset * 60000);
+
+      let bedBase = new Date(Date.UTC(
+        userNow.getUTCFullYear(),
+        userNow.getUTCMonth(),
+        userNow.getUTCDate(),
+        bedH,
+        bedM,
+        0
+      ));
+      if (bedBase.getTime() < userNow.getTime() - 2 * 3600000) {
+        bedBase = new Date(bedBase.getTime() + 86400000);
+      }
+
+      let wakeBase = new Date(Date.UTC(
+        bedBase.getUTCFullYear(),
+        bedBase.getUTCMonth(),
+        bedBase.getUTCDate(),
+        wakeH,
+        wakeM,
+        0
+      ));
+      if (wakeBase.getTime() <= bedBase.getTime()) {
+        wakeBase = new Date(wakeBase.getTime() + 86400000);
+      }
+
+      const schedule = [];
+      if (caff) schedule.push({ title: 'Caffeine Cutoff (-10h)', base: bedBase, offset: -600, desc: 'Stop caffeine intake to protect slow-wave deep sleep.' });
+      if (alc) schedule.push({ title: 'Last Drink (-4h)', base: bedBase, offset: -240, desc: 'Stop alcohol intake to allow liver clearance before bed.' });
+      schedule.push({ title: 'Final Meal (-3.5h)', base: bedBase, offset: -210, desc: 'Conclude meals to allow core temperature to decline.' });
+      if (work) schedule.push({ title: 'Finish Intense Exercise (-3h)', base: bedBase, offset: -180, desc: 'Finish intense workouts so core body temperature can drop before sleep.' });
+      if (nic) schedule.push({ title: 'Nicotine Cutoff (-3h)', base: bedBase, offset: -180, desc: 'Stop nicotine to avoid REM suppression and elevated heart rate.' });
+      schedule.push({ title: 'Taper Fluids (-2h)', base: bedBase, offset: -120, desc: 'Taper heavy fluid intake to prevent middle-of-the-night awakenings.' });
+      schedule.push({ title: 'Dim Lights & Screens (-1.5h)', base: bedBase, offset: -90, desc: 'Dim ambient lamps and screens to spur melatonin synthesis.' });
+      schedule.push({ title: 'Lights Out', base: bedBase, offset: 0, desc: 'Begin your night sleep window.' });
+
+      schedule.push({ title: 'Sunlight & Water (+10m)', base: wakeBase, offset: 10, desc: 'Drink 16 oz water and view 10-15 min of outdoor morning light (+10m after waking).' });
+      schedule.push({ title: 'Morning Movement (+25m)', base: wakeBase, offset: 25, desc: '10-20 min brisk outdoor walk, mobility, or cold rinse (+25m after waking) to elevate core body temperature.' });
+      schedule.push({ title: 'Phone Buffer Ends (+45m)', base: wakeBase, offset: 45, desc: 'Screen-free morning buffer complete (+45m after waking); safe to check messages.' });
+      if (caff) {
+        schedule.push({ title: 'Caffeine & Protein Meal (+90m)', base: wakeBase, offset: 90, desc: 'Residual adenosine cleared (+90m after waking); optimal window for coffee and 30g protein.' });
+      } else {
+        schedule.push({ title: 'Protein Breakfast (+60m)', base: wakeBase, offset: 60, desc: 'Consume 30g protein (+60m after waking) to anchor peripheral metabolic clocks.' });
+      }
+
+      const pad = (n) => (n < 10 ? '0' : '') + n;
+      const fmt = (d) =>
+        d.getUTCFullYear() +
+        pad(d.getUTCMonth() + 1) +
+        pad(d.getUTCDate()) +
+        'T' +
+        pad(d.getUTCHours()) +
+        pad(d.getUTCMinutes()) +
+        '00';
+
+      const stamp = fmt(userNow);
+      const events = schedule.map((item, idx) => {
+        const start = new Date(item.base.getTime() + item.offset * 60000);
+        const end = new Date(start.getTime() + 15 * 60000);
+        return [
+          'BEGIN:VEVENT',
+          'UID:mh-' + stamp + '-' + idx + '@morningheavy.com',
+          'DTSTAMP:' + stamp,
+          'SUMMARY:Morning Heavy: ' + item.title,
+          'DESCRIPTION:' + item.desc,
+          'DTSTART:' + fmt(start),
+          'DTEND:' + fmt(end),
+          'STATUS:CONFIRMED',
+          'BEGIN:VALARM',
+          'TRIGGER:-PT10M',
+          'ACTION:DISPLAY',
+          'DESCRIPTION:Circadian anchor: ' + item.title,
+          'END:VALARM',
+          'END:VEVENT'
+        ].join('\r\n');
+      });
+
+      const icsBody = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Morning Heavy//Circadian Rest Companion//EN',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        events.join('\r\n'),
+        'END:VCALENDAR'
+      ].join('\r\n');
+
+      return new Response(icsBody, {
+        headers: {
+          'Content-Type': 'text/calendar; charset=utf-8',
+          'Cache-Control': 'no-store'
+        }
+      });
+    }
+
+    // Active Llama model on Workers AI
+    const MODEL_ID = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+    // API: Real-Time Morning Quiet-Hours Reading Generator (Zero Storage)
+    if (url.pathname === '/api/morning-reading' && request.method === 'POST') {
+      try {
+        if (!env.AI) {
+          throw new Error("Workers AI binding 'AI' is missing in settings.");
+        }
+
+        const { categories } = await request.json();
+        const validCats = Array.isArray(categories) && categories.length > 0 ? categories : ['inspirational'];
+        const categoryLabels = {
+          inspirational: 'Inspirational Quotes (complete, full-sentence uplifting reflections on starting the morning with purpose and clarity)',
+          religion: 'Religion / Scripture (complete, unabbreviated Bible verses or multi-verse passages suited for morning gratitude, renewal, and peace)',
+          proverbs: 'Proverbs & Wisdom (complete, unabbreviated classical proverbs or multi-sentence wisdom teachings)',
+          philosophy: 'Philosophy (complete, unabbreviated Stoic passages from Marcus Aurelius, Seneca, or Epictetus)'
+        };
+        const requestedDesc = validCats.map(c => categoryLabels[c] || c).join('; ');
+
+        const systemPrompt = [
+          'You curate complete, unabbreviated morning reading passages for a printed bedside card.',
+          'Generate exactly 4 distinct, full-length passages (each 35 to 60 words, 2 to 3 complete sentences or full scripture verses—never truncate or abbreviate quotes) drawn evenly across the requested categories: ' + requestedDesc + '.',
+          'Every passage MUST be real, accurate, complete, and properly attributed (no fabricated or cut-off quotes).',
+          'Return ONLY a valid JSON array of 4 objects with keys "text" and "cite" (include the category tag in cite, e.g. "Marcus Aurelius, Meditations · Philosophy" or "Lamentations 3:22–24 · Scripture").',
+          'Do not include markdown code fences or commentary—only raw JSON.'
+        ].join(' ');
+
+        const aiResponse = await env.AI.run(MODEL_ID, {
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: 'Generate 4 complete, unabbreviated morning reading passages now.' }
+          ],
+          temperature: 0.85,
+          max_tokens: 900
+        });
+
+        let raw = extractAiText(aiResponse).trim();
+        raw = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim();
+        const startIdx = raw.indexOf('[');
+        const endIdx = raw.lastIndexOf(']');
+        if (startIdx !== -1 && endIdx !== -1) {
+          raw = raw.slice(startIdx, endIdx + 1);
+        }
+
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length === 0) {
+          throw new Error('Invalid quote array');
+        }
+
+        const quotes = parsed.slice(0, 4).map(item => ({
+          text: String(item.text || '').replace(/^[“"]|[”"]$/g, '').trim(),
+          cite: String(item.cite || '').trim()
+        })).filter(q => q.text.length > 0);
+
+        return new Response(JSON.stringify({ quotes }), {
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*'
+          }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // API: Luna Sleep Coach Chat Endpoint
+    if (url.pathname === '/api/chat' && request.method === 'POST') {
+      try {
+        if (!env.AI) {
+          throw new Error("Workers AI binding 'AI' is missing in settings.");
+        }
+
+        const { message } = await request.json();
+        const systemPrompt = "You are Luna, an evidence-based circadian and CBT-I sleep coach for Morning Heavy. Respond in exactly 2 to 3 concise, calming, science-grounded sentences. Never suggest staring at screens, logging detailed journals in databases, or tracking metrics. Focus on physiological down-regulation, morning light/cortisol anchors, and somatic calming.";
+
+        const aiResponse = await env.AI.run(MODEL_ID, {
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: message }
+          ]
+        });
+
+        const reply = extractAiText(aiResponse);
+
+        return new Response(JSON.stringify({ response: reply.trim() }), {
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({
+          response: "AI Debug Error: " + err.message
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+    }
+
+    // API: Rest Efficacy Directive (Closed Feedback Loop)
+    if (url.pathname === '/api/feedback-advice' && request.method === 'POST') {
+      try {
+        if (!env.AI) {
+          throw new Error("Workers AI binding 'AI' is missing in settings.");
+        }
+
+        const { rating, struggle } = await request.json();
+        const systemPrompt = "You are Luna, an evidence-based circadian and CBT-I sleep coach for Morning Heavy. The user completed a sleep check-in with rating " + rating + "/5 and barrier: " + (struggle || 'General rest') + ". Provide exactly 2 to 3 concise, empathetic, science-grounded sentences directing their immediate next behavioral action. Focus purely on somatic nervous system regulation or daytime circadian anchors.";
+
+        const aiResponse = await env.AI.run(MODEL_ID, {
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: "My current state is " + rating + "/5 stars with " + (struggle || 'General check-in') + ". What is my immediate next action?" }
+          ]
+        });
+
+        const adviceText = extractAiText(aiResponse);
+
+        return new Response(JSON.stringify({ advice: adviceText.trim() }), {
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({
+          advice: "AI Debug Error: " + err.message
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+    }
+
+    // Serve Frontend Application
+    return new Response(HTML_CONTENT, {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache'
+      }
+    });
+  }
+};
+
+const HTML_CONTENT = [
+  '<!DOCTYPE html>',
+  '<html lang="en">',
+  '<head>',
+  '  <meta charset="UTF-8">',
+  '  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">',
+  '  <title>Morning Heavy - Circadian Rest Companion</title>',
+  '  <link rel="icon" type="image/png" href="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781">',
+  '  <style>',
+  '    :root { --bg: #090d16; --card-bg: #111827; --border: #1f293d; --accent: #38bdf8; --morning: #fbbf24; --text: #f1f5f9; --text-muted: #94a3b8; }',
+  '    * { box-sizing: border-box; }',
+  '    body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); display: flex; justify-content: center; min-height: 100vh; -webkit-font-smoothing: antialiased; }',
+  '    .container { width: 100%; max-width: 540px; padding: 16px 14px 60px; display: flex; flex-direction: column; gap: 14px; transition: max-width 0.2s ease; }',
+  '    .main-grid { display: flex; flex-direction: column; gap: 14px; }',
+  '    .tools-column { display: flex; flex-direction: column; gap: 14px; }',
+  '    header { display: flex; flex-direction: column; gap: 10px; padding-bottom: 6px; }',
+  '    .header-top { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 10px; }',
+  '    .logo-container { display: flex; align-items: center; gap: 8px; font-size: 1.15rem; font-weight: 700; color: #fff; text-decoration: none; white-space: nowrap; }',
+  '    .logo-img { height: 30px; width: auto; border-radius: 4px; }',
+  '    .badge { font-size: 0.7rem; color: #6ee7b7; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.25); padding: 3px 8px; border-radius: 9999px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }',
+  '    .header-links { display: flex; gap: 8px; width: 100%; }',
+  '    .nav-link { flex: 1; font-size: 0.76rem; color: #cbd5e1; text-decoration: none; background: #1e293b; border: 1px solid var(--border); padding: 7px 12px; border-radius: 6px; font-weight: 500; text-align: center; white-space: nowrap; cursor: pointer; transition: background 0.15s ease; }',
+  '    .nav-link:hover { background: #334155; color: #fff; }',
+  '    .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }',
+  '    .card-header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }',
+  '    h2, h3 { margin: 0; font-size: 1rem; font-weight: 600; color: #fff; }',
+  '    p { margin: 0 0 10px 0; font-size: 0.82rem; color: var(--text-muted); line-height: 1.4; }',
+  '    input, textarea, button, select { font-family: inherit; border-radius: 8px; font-size: 0.88rem; }',
+  '    .segmented-control { display: grid; grid-template-columns: 1fr 1fr; background: #0b1120; border: 1px solid var(--border); border-radius: 9px; padding: 3px; margin: 12px 0; }',
+  '    .seg-btn { background: transparent; border: none; color: var(--text-muted); padding: 8px 10px; font-size: 0.8rem; font-weight: 600; border-radius: 6px; cursor: pointer; transition: all 0.15s ease; }',
+  '    .seg-btn.active-evening { background: #1e293b; color: var(--accent); }',
+  '    .seg-btn.active-morning { background: #1e293b; color: var(--morning); }',
+  '    .time-bar { display: flex; align-items: center; justify-content: space-between; background: #0b1120; border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; margin-bottom: 8px; gap: 10px; }',
+  '    .time-bar-label { font-size: 0.76rem; font-weight: 600; color: #cbd5e1; }',
+  '    .time-bar-sub { font-size: 0.7rem; color: var(--text-muted); display: block; margin-top: 1px; }',
+  '    input[type="time"] { background: #1e293b; border: 1px solid #334155; color: #fff; padding: 6px 10px; font-size: 0.92rem; font-weight: 600; border-radius: 6px; -webkit-appearance: none; appearance: none; }',
+  '    .sleep-status-bar { display: flex; align-items: center; justify-content: space-between; font-size: 0.74rem; padding: 7px 10px; border-radius: 8px; margin-bottom: 8px; gap: 8px; }',
+  '    .sleep-status-ok { background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.22); color: #a7f3d0; }',
+  '    .sleep-status-warn { background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35); color: #fde68a; flex-direction: column; align-items: flex-start; }',
+  '    .warn-action-row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }',
+  '    .mini-fix-btn { background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.45); color: #fef3c7; padding: 4px 9px; border-radius: 6px; font-size: 0.72rem; font-weight: 600; cursor: pointer; }',
+  '    .mini-fix-btn:hover { background: rgba(245, 158, 11, 0.32); }',
+  '    .cycle-suggestions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; font-size: 0.72rem; color: var(--text-muted); }',
+  '    .cycle-chip { background: #0b1120; border: 1px solid var(--border); color: #cbd5e1; padding: 4px 8px; border-radius: 6px; font-size: 0.71rem; cursor: pointer; }',
+  '    .cycle-chip:hover { border-color: var(--morning); color: var(--morning); }',
+  '    .customize-row { display: flex; justify-content: stretch; margin: 10px 0 8px; }',
+  '    .customize-link { width: 100%; justify-content: space-between; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.3); color: #e0f2fe; font-size: 0.78rem; font-weight: 600; cursor: pointer; padding: 8px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s ease; }',
+  '    .customize-link:hover { background: rgba(56, 189, 248, 0.15); border-color: var(--accent); color: #fff; }',
+  '    .filter-drawer { display: none; flex-direction: column; gap: 10px; padding: 10px 12px; background: #0b1120; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; }',
+  '    .filter-drawer.open { display: flex; }',
+  '    .drawer-section-label { font-size: 0.69rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); font-weight: 700; margin-bottom: 5px; display: block; }',
+  '    .filter-pills-row { display: flex; flex-wrap: wrap; gap: 6px; }',
+  '    .reading-pref-block { border-top: 1px solid rgba(255,255,255,0.07); padding-top: 9px; }',
+  '    .toggle-pill { background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #e0f2fe; padding: 5px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }',
+  '    .toggle-pill.off { background: #111827; border-color: var(--border); color: #64748b; font-weight: 500; }',
+  '    .read-pill { background: rgba(251, 191, 36, 0.12); border: 1px solid rgba(251, 191, 36, 0.4); color: #fef3c7; padding: 5px 10px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }',
+  '    .read-pill.off { background: #111827; border-color: var(--border); color: #64748b; font-weight: 500; }',
+  '    textarea { width: 100%; background: #0b1120; border: 1px solid var(--border); color: #fff; padding: 10px; }',
+  '    button.btn-primary { width: 100%; background: #2563eb; color: #fff; border: none; padding: 11px; font-weight: 600; cursor: pointer; }',
+  '    button.btn-primary:active { background: #1d4ed8; }',
+  '    .timeline-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); gap: 12px; }',
+  '    .timeline-item:last-child { border-bottom: none; }',
+  '    .timeline-label-group { display: flex; flex-direction: column; min-width: 0; }',
+  '    .timeline-title { font-size: 0.86rem; color: #f1f5f9; font-weight: 500; line-height: 1.25; }',
+  '    .timeline-sub { font-size: 0.74rem; color: var(--text-muted); margin-top: 2px; line-height: 1.3; }',
+  '    .timeline-time { font-size: 0.92rem; font-weight: 700; white-space: nowrap; text-align: right; }',
+  '    .time-evening { color: var(--accent); }',
+  '    .time-morning { color: var(--morning); }',
+  '    .star-row { display: flex; gap: 10px; font-size: 2rem; cursor: pointer; margin-bottom: 12px; user-select: none; }',
+  '    .star-btn { color: #334155; }',
+  '    .star-btn.active { color: #fbbf24; }',
+  '    .chip-btn { background: #1e293b; border: 1px solid #334155; color: var(--text-muted); padding: 7px 11px; border-radius: 16px; font-size: 0.76rem; cursor: pointer; }',
+  '    .chip-btn.selected { background: #2563eb; color: #fff; border-color: #3b82f6; }',
+  '    .action-btn { flex: 1; padding: 10px 10px; background: #0f172a; border: 1px solid #334155; color: #cbd5e1; border-radius: 6px; font-size: 0.78rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; text-decoration: none; }',
+  '    .action-btn:hover { border-color: #64748b; color: #fff; }',
+  '    .action-btn:disabled { opacity: 0.65; cursor: wait; }',
+  '    .calc-actions { display: flex; gap: 8px; margin-top: 12px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 12px; }',
+  '    .android-hint-box { display: none; margin-top: 10px; padding: 10px 12px; background: #0b1120; border: 1px solid #334155; border-radius: 8px; font-size: 0.76rem; color: #cbd5e1; line-height: 1.4; }',
+  '    .shuffle-box { min-height: 64px; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; font-weight: 600; color: #38bdf8; text-align: center; padding: 6px; }',
+  '    .print-only { display: none; }',
+  '    footer { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.74rem; color: var(--text-muted); text-align: center; line-height: 1.4; }',
+  '    footer a, footer button.link-btn { color: var(--accent); text-decoration: none; background: none; border: none; padding: 0; font-size: 0.74rem; cursor: pointer; }',
+  '    /* Desktop Responsive Two-Column Dashboard */',
+  '    @media (min-width: 860px) {',
+  '      .container { max-width: 980px; padding: 28px 24px 64px; gap: 20px; }',
+  '      header { flex-direction: row; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 14px; }',
+  '      .header-top { width: auto; justify-content: flex-start; gap: 14px; }',
+  '      .header-links { width: auto; }',
+  '      .nav-link { flex: initial; padding: 7px 14px; }',
+  '      .main-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: start; }',
+  '      #calculator-card { position: sticky; top: 24px; padding: 20px; }',
+  '      .tools-column { gap: 16px; }',
+  '      .card { padding: 18px; }',
+  '      footer { flex-direction: row; justify-content: space-between; text-align: left; padding-top: 14px; }',
+  '    }',
+  '    /* Detailed In-App User Guide Modal */',
+  '    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(3, 7, 18, 0.84); backdrop-filter: blur(4px); z-index: 1000; align-items: flex-end; justify-content: center; padding: 12px; }',
+  '    .modal-backdrop.open { display: flex; }',
+  '    @media (min-width: 560px) { .modal-backdrop { align-items: center; } }',
+  '    .modal-sheet { width: 100%; max-width: 530px; max-height: 88vh; overflow-y: auto; background: #111827; border: 1px solid #334155; border-radius: 14px; padding: 18px; box-shadow: 0 20px 40px rgba(0,0,0,0.65); }',
+  '    .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px; position: sticky; top: 0; background: #111827; z-index: 2; }',
+  '    .modal-close { background: #1e293b; border: 1px solid #334155; color: #cbd5e1; width: 30px; height: 30px; border-radius: 6px; font-size: 1.1rem; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; }',
+  '    .modal-close:hover { color: #fff; background: #334155; }',
+  '    .guide-callout { background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.79rem; color: #d1fae5; line-height: 1.45; }',
+  '    .guide-rhythm-box { background: #0b1120; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }',
+  '    .guide-rhythm-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); font-weight: 700; margin-bottom: 6px; }',
+  '    .guide-rhythm-grid { display: grid; grid-template-columns: 1fr; gap: 6px; font-size: 0.77rem; color: #cbd5e1; line-height: 1.35; }',
+  '    .guide-step { padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }',
+  '    .guide-step:last-of-type { border-bottom: none; }',
+  '    .guide-step-title { font-size: 0.88rem; font-weight: 600; color: #fff; margin-bottom: 5px; display: flex; align-items: center; gap: 7px; }',
+  '    .guide-step-num { background: #1e293b; color: var(--accent); border: 1px solid #334155; font-size: 0.7rem; font-weight: 700; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }',
+  '    .guide-step p { margin: 0 0 6px 0; font-size: 0.79rem; color: var(--text-muted); line-height: 1.45; }',
+  '    .guide-bullets { margin: 4px 0 0 0; padding-left: 16px; color: #cbd5e1; font-size: 0.77rem; line-height: 1.45; }',
+  '    .guide-bullets li { margin-bottom: 5px; }',
+  '    .guide-footer-actions { display: flex; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }',
+  '    /* Single-Page Bedside Card Print Stylesheet */',
+  '    @page { size: auto; margin: 0.32in; }',
+  '    @media print {',
+  '      body { background: #ffffff !important; color: #000000 !important; display: block; margin: 0; padding: 0; }',
+  '      .container { max-width: 100%; padding: 0; display: block; }',
+  '      .main-grid { display: block; }',
+  '      header, .no-print, .tools-column, footer, .modal-backdrop, .card-header-row, .calc-intro, .segmented-control, .time-bar, .sleep-status-bar, .cycle-suggestions, .customize-row, .filter-drawer, #active-tab-results, .calc-actions, .android-hint-box { display: none !important; }',
+  '      #calculator-card { position: static !important; background: #ffffff !important; border: 1.5px solid #000000 !important; color: #000000 !important; padding: 10px 14px !important; border-radius: 6px; page-break-inside: avoid; break-inside: avoid; }',
+  '      .print-only { display: block !important; }',
+  '      .print-header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.5px solid #000; padding-bottom: 3px; margin-bottom: 5px; }',
+  '      .print-header h1 { margin: 0; font-size: 1rem; color: #000; }',
+  '      .print-header p { margin: 0; font-size: 0.72rem; font-weight: 600; color: #222; }',
+  '      .print-section-title { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid #000; padding-bottom: 2px; margin: 6px 0 2px 0; color: #000; }',
+  '      .timeline-item { border-bottom: 1px solid #dddddd !important; padding: 2.5px 0 !important; }',
+  '      .timeline-title { color: #000000 !important; font-size: 0.76rem !important; font-weight: 600; line-height: 1.12; }',
+  '      .timeline-sub { color: #333333 !important; font-size: 0.66rem !important; margin-top: 1px; line-height: 1.12; }',
+  '      .timeline-time { color: #000000 !important; font-size: 0.8rem !important; font-weight: 700; }',
+  '      .print-reading-box { margin-top: 7px; padding: 6px 9px; border: 1px solid #333; background: #f9f9f9; border-radius: 5px; }',
+  '      .print-reading-title { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #000; margin-bottom: 4px; border-bottom: 1px solid #ccc; padding-bottom: 2px; }',
+  '      .print-reading-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 0.65rem; line-height: 1.25; color: #111; }',
+  '      .print-quote-item { margin-bottom: 4px; }',
+  '      .print-quote-item:last-child { margin-bottom: 0; }',
+  '      .print-quote-text { font-style: italic; color: #000; }',
+  '      .print-quote-cite { font-weight: 700; color: #222; font-size: 0.61rem; display: block; margin-top: 1px; }',
+  '      .print-note { margin-top: 5px; padding: 4px 8px; border: 1px dashed #666; background: #ffffff; font-size: 0.66rem; line-height: 1.22; color: #000; border-radius: 4px; }',
+  '    }',
+  '  </style>',
+  '</head>',
+  '<body>',
+  '  <div class="container">',
+  '    <header>',
+  '      <div class="header-top">',
+  '        <a href="https://sleep.morningheavy.com" class="logo-container" title="Morning Heavy App Home">',
+  '          <img src="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781" alt="Morning Heavy" class="logo-img">',
+  '          <span>Morning Heavy</span>',
+  '        </a>',
+  '        <div class="badge"><span>●</span> Zero Storage</div>',
+  '      </div>',
+  '      <div class="header-links">',
+  '        <button type="button" id="open-guide-btn" class="nav-link">How It Works</button>',
+  '        <a href="https://morningheavy.com" target="_blank" rel="noopener noreferrer" class="nav-link">Visit Morning Heavy ↗</a>',
+  '      </div>',
+  '    </header>',
+  '    <main class="main-grid">',
+  '      <section class="card" id="calculator-card">',
+  '        <div class="card-header-row">',
+  '          <h3>Circadian Rhythm Calculator</h3>',
+  '          <a href="https://morningheavy.com/blogs/morning-routine/how-to-reverse-engineer-your-best-sleep-inside-the-circadian-rhythm-calculator" target="_blank" rel="noopener noreferrer" style="font-size: 0.74rem; color: var(--accent); text-decoration: none; white-space: nowrap;">Why These Times? ↗</a>',
+  '        </div>',
+  '        <p class="calc-intro">Map your biological anchors—then sync to your calendar or print for your nightstand.</p>',
+  '        <div class="segmented-control">',
+  '          <button type="button" id="tab-evening" class="seg-btn active-evening">&#9790; Evening Wind-Down</button>',
+  '          <button type="button" id="tab-morning" class="seg-btn">&#9728; Morning Anchors</button>',
+  '        </div>',
+  '        <div class="time-bar" id="evening-input-bar">',
+  '          <div>',
+  '            <span class="time-bar-label">Target Bedtime</span>',
+  '            <span class="time-bar-sub" id="rec-bedtime-hint">Cutoffs count backward from lights out</span>',
+  '          </div>',
+  '          <input type="time" id="bedtime-input" value="22:30">',
+  '        </div>',
+  '        <div class="time-bar" id="morning-input-bar" style="display: none;">',
+  '          <div>',
+  '            <span class="time-bar-label">Target Wake Time</span>',
+  '            <span class="time-bar-sub">Choose a 90m sleep cycle or set custom time</span>',
+  '          </div>',
+  '          <input type="time" id="waketime-input" value="06:15">',
+  '        </div>',
+  '        <div class="cycle-suggestions" id="cycle-suggestions-row" style="display: none;">',
+  '          <span>Recommended:</span>',
+  '          <button type="button" class="cycle-chip" id="cycle-5-btn"></button>',
+  '          <button type="button" class="cycle-chip" id="cycle-6-btn"></button>',
+  '        </div>',
+  '        <div id="sleep-duration-banner" class="sleep-status-bar sleep-status-ok"></div>',
+  '        <div class="customize-row">',
+  '          <button type="button" id="customize-toggle" class="customize-link"><span>&#9881; Customize habits &amp; printout</span> <span id="customize-arrow">&#9662;</span></button>',
+  '        </div>',
+  '        <div class="filter-drawer" id="filter-drawer">',
+  '          <div>',
+  '            <span class="drawer-section-label">Active Habit Cutoffs</span>',
+  '            <div class="filter-pills-row">',
+  '              <button type="button" id="toggle-caffeine" class="toggle-pill"><span id="icon-caffeine">&#10003;</span> Caffeine</button>',
+  '              <button type="button" id="toggle-alcohol" class="toggle-pill"><span id="icon-alcohol">&#10003;</span> Alcohol</button>',
+  '              <button type="button" id="toggle-workout" class="toggle-pill off"><span id="icon-workout">&#10005;</span> Late Workout</button>',
+  '              <button type="button" id="toggle-nicotine" class="toggle-pill off"><span id="icon-nicotine">&#10005;</span> Nicotine</button>',
+  '            </div>',
+  '          </div>',
+  '          <div class="reading-pref-block">',
+  '            <span class="drawer-section-label">Bedside Card Morning Reading (Select Multiple or None)</span>',
+  '            <div class="filter-pills-row">',
+  '              <button type="button" class="read-pill" data-cat="inspirational"><span class="read-icon">&#10003;</span> Inspirational Quotes</button>',
+  '              <button type="button" class="read-pill off" data-cat="religion"><span class="read-icon">&#10005;</span> Religion</button>',
+  '              <button type="button" class="read-pill off" data-cat="proverbs"><span class="read-icon">&#10005;</span> Proverbs</button>',
+  '              <button type="button" class="read-pill off" data-cat="philosophy"><span class="read-icon">&#10005;</span> Philosophy</button>',
+  '              <button type="button" id="read-none-btn" class="read-pill off"><span class="read-icon">&#10005;</span> None</button>',
+  '            </div>',
+  '          </div>',
+  '        </div>',
+  '        <div id="active-tab-results"></div>',
+  '        <div class="print-only" id="print-full-sheet">',
+  '          <div class="print-header">',
+  '            <h1>Morning Heavy — Circadian Anchor Card</h1>',
+  '            <p id="print-summary-line"></p>',
+  '          </div>',
+  '          <div class="print-section-title">Evening Wind-Down Protocol</div>',
+  '          <div id="print-evening-list"></div>',
+  '          <div class="print-section-title">Morning Anchor Protocol</div>',
+  '          <div id="print-morning-list"></div>',
+  '          <div class="print-reading-box" id="print-reading-container">',
+  '            <div class="print-reading-title" id="print-reading-title">Morning Quiet-Hours Reading (Screen-Free First 45 Mins &mdash; Skip Breaking News)</div>',
+  '            <div class="print-reading-grid" id="print-reading-grid"></div>',
+  '          </div>',
+  '          <div class="print-note"><strong>Woke up earlier or later than planned?</strong> Follow the <strong>+minute offsets</strong> from the moment you open your eyes, while keeping tonight&rsquo;s evening bedtime cutoffs fixed.</div>',
+  '        </div>',
+  '        <div class="calc-actions">',
+  '          <a id="add-to-calendar-btn" href="/api/calendar.ics" class="action-btn">',
+  '            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  '            Sync Full Day (.ics)',
+  '          </a>',
+  '          <button type="button" id="print-routine-btn" class="action-btn">',
+  '            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
+  '            <span id="print-btn-label">Print Bedside Card</span>',
+  '          </button>',
+  '        </div>',
+  '        <div id="android-cal-hint" class="android-hint-box">',
+  '          <strong>Android Chrome Tip:</strong> Tap <strong>Open</strong> on the downloaded <code>morning-heavy-24h-rhythm.ics</code> notification to import into Samsung/Device Calendar, or import via <a href="https://calendar.google.com/calendar/u/0/r/settings/export" target="_blank" rel="noopener noreferrer" style="color: var(--accent);">Google Calendar Import ↗</a>.',
+  '        </div>',
+  '      </section>',
+  '      <div class="tools-column">',
+  '        <section class="card no-print">',
+  '          <h3>Cognitive Shuffle (SDI)</h3>',
+  '          <p>Disrupt analytical thought loops with neutral, micro-visual sensory images.</p>',
+  '          <div class="shuffle-box" id="shuffle-display">Press Start</div>',
+  '          <div style="display: flex; gap: 8px;">',
+  '            <button type="button" id="shuffle-toggle-btn" class="btn-primary" style="flex: 2;">Start Shuffle</button>',
+  '            <button type="button" id="shuffle-next-btn" class="action-btn" style="flex: 1;">Next</button>',
+  '          </div>',
+  '        </section>',
+  '        <section class="card no-print">',
+  '          <div class="card-header-row">',
+  '            <h3>Ephemeral Mind Purge</h3>',
+  '            <span style="font-size: 0.7rem; color: #6ee7b7;">Client-Only</span>',
+  '          </div>',
+  '          <p>Dump cognitive weight. Dissolve thoughts from screen memory, or offload them before dissolving.</p>',
+  '          <textarea id="purge-input" rows="4" placeholder="Jot down active concerns, racing thoughts, or to-dos for tomorrow..."></textarea>',
+  '          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">',
+  '            <button type="button" id="dissolve-btn" class="btn-primary" style="background: #dc2626;">Release & Dissolve</button>',
+  '            <div style="display: flex; gap: 8px;">',
+  '              <button type="button" id="download-purge-btn" class="action-btn">Download</button>',
+  '              <button type="button" id="email-purge-btn" class="action-btn">Email Me</button>',
+  '            </div>',
+  '          </div>',
+  '        </section>',
+  '        <section class="card no-print" id="feedback-section">',
+  '          <div class="card-header-row">',
+  '            <h3>Rest Efficacy Check-in</h3>',
+  '            <span style="font-size: 0.7rem; color: #6ee7b7;">Ephemeral</span>',
+  '          </div>',
+  '          <p>How settled does your mind and body feel right now?</p>',
+  '          <div class="star-row" id="star-row">',
+  '            <span class="star-btn" data-value="1">&#9733;</span>',
+  '            <span class="star-btn" data-value="2">&#9733;</span>',
+  '            <span class="star-btn" data-value="3">&#9733;</span>',
+  '            <span class="star-btn" data-value="4">&#9733;</span>',
+  '            <span class="star-btn" data-value="5">&#9733;</span>',
+  '          </div>',
+  '          <div id="struggle-chips" style="display: none; margin-bottom: 12px;">',
+  '            <p style="font-size: 0.78rem; color: #cbd5e1; margin-bottom: 8px;">Primary obstacle right now:</p>',
+  '            <div style="display: flex; flex-wrap: wrap; gap: 6px;">',
+  '              <button type="button" class="chip-btn" data-reason="Racing thoughts / Work replay">Racing Thoughts</button>',
+  '              <button type="button" class="chip-btn" data-reason="Physical restlessness / Muscle tension">Physical Tension</button>',
+  '              <button type="button" class="chip-btn" data-reason="Woke up mid-night (2-3 AM)">Woke Up Mid-Night</button>',
+  '              <button type="button" class="chip-btn" data-reason="Calm, ready for deep sleep">Calm & Drift-Ready</button>',
+  '            </div>',
+  '          </div>',
+  '          <button type="button" id="get-advice-btn" class="btn-primary" style="display: none;">Formulate Action Protocol</button>',
+  '          <div id="advice-output-box" style="display: none; margin-top: 14px; padding: 14px; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border); border-radius: 8px;">',
+  '            <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); font-weight: 700; margin-bottom: 6px;">Luna Action Directive:</div>',
+  '            <div id="advice-text" style="font-size: 0.88rem; line-height: 1.45; color: #f8fafc; margin-bottom: 12px;"></div>',
+  '            <div style="display: flex; gap: 8px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 10px;">',
+  '              <button type="button" id="download-advice-btn" class="action-btn">Download</button>',
+  '              <button type="button" id="email-advice-btn" class="action-btn">Email</button>',
+  '            </div>',
+  '          </div>',
+  '        </section>',
+  '        <section class="card no-print">',
+  '          <h3>Luna: On-Edge Sleep Coach</h3>',
+  '          <p>Ask real-time circadian questions. Ephemeral context; zero storage.</p>',
+  '          <div id="luna-output" style="display: none; padding: 12px; background: #0b1120; border-radius: 8px; font-size: 0.86rem; line-height: 1.45; color: #e2e8f0; margin-bottom: 10px;"></div>',
+  '          <div style="display: flex; gap: 8px;">',
+  '            <input type="text" id="luna-query" placeholder="e.g., Espresso at 4 PM, how to adapt?" style="flex: 1; background: #0b1120; border: 1px solid var(--border); color: #fff; padding: 10px;">',
+  '            <button type="button" id="luna-ask-btn" class="btn-primary" style="width: auto; padding: 0 16px;">Ask</button>',
+  '          </div>',
+  '        </section>',
+  '      </div>',
+  '    </main>',
+  '    <footer>',
+  '      <span>100% Client-Side & Ephemeral &bull; Zero tracking cookies or persistence</span>',
+  '      <span><button type="button" id="footer-guide-btn" class="link-btn">Open User Guide</button> &bull; <a href="https://morningheavy.com/blogs/news/why-we-built-the-anti-tracking-sleep-app-inside-the-morning-heavy-companion-by-robert-the-morning-heavy-team" target="_blank" rel="noopener noreferrer">Our Philosophy ↗</a></span>',
+  '    </footer>',
+  '  </div>',
+  '  <!-- Detailed In-App User Guide Modal -->',
+  '  <div class="modal-backdrop" id="guide-modal" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">',
+  '    <div class="modal-sheet">',
+  '      <div class="modal-header">',
+  '        <h3 id="guide-modal-title">Morning Heavy — Complete User Guide</h3>',
+  '        <button type="button" class="modal-close" id="close-guide-btn" aria-label="Close guide">&times;</button>',
+  '      </div>',
+  '      <div class="guide-callout">',
+  '        <strong>Anti-Tracking &amp; Screen-Free by Design:</strong> Morning Heavy saves zero cookies, accounts, or sleep scores. Use it during the day to set up passive lock-screen alerts or a printed bedside card—so you never have to use your smartphone during smartphone quiet hours.',
+  '      </div>',
+  '      <div class="guide-rhythm-box">',
+  '        <div class="guide-rhythm-title">How to Use Morning Heavy Across Your Day</div>',
+  '        <div class="guide-rhythm-grid">',
+  '          <div><strong>1. Afternoon Setup:</strong> Set tonight&rsquo;s bedtime and tomorrow&rsquo;s wake target, then export to your phone calendar or print your bedside card.</div>',
+  '          <div><strong>2. Pre-Bed Wind-Down:</strong> Offload racing thoughts in the Mind Purge, dim ambient lights, and put your phone away 90 minutes before sleep.</div>',
+  '          <div><strong>3. Screen-Free Morning:</strong> Leave your phone untouched for 45 minutes after waking; let your printed bedside card or passive lock-screen nudges guide hydration, 10&ndash;20m of movement, analog reading, and delayed caffeine.</div>',
+  '        </div>',
+  '      </div>',
+  '      <div class="guide-step">',
+  '        <div class="guide-step-title"><span class="guide-step-num">1</span> 24-Hour Circadian Rhythm Calculator</div>',
+  '        <p>Switch between <strong>Evening Wind-Down</strong> and <strong>Morning Anchors</strong> to map both halves of your biological clock:</p>',
+  '        <ul class="guide-bullets">',
+  '          <li><strong>Coupled Sleep Windows &amp; Cycle Suggestions:</strong> Changing your <em>Target Bedtime</em> calculates two 90-minute sleep-cycle wake options (<strong>5 cycles / 7.5h</strong> and <strong>6 cycles / 9h</strong>, plus a 15-minute fall-asleep buffer). If a custom schedule provides under 7 hours of sleep, an alert offers one-tap bedtime or wake-time adjustments.</li>',
+  '          <li><strong>Customize Habits &amp; Printout Reading:</strong> Tap <em>Customize habits &amp; printout</em> to toggle <strong>Caffeine</strong> (-10h cutoff &amp; +90m morning adenosine clearance), <strong>Alcohol</strong> (-4h), <strong>Late Workout</strong> (-3h core temp cooldown), and <strong>Nicotine</strong> (-3h), and toggle one or more morning reading categories (<em>Inspirational Quotes, Religion, Proverbs, Philosophy,</em> or <em>None</em>).</li>',
+  '          <li><strong>Live-Generated Bedside Card (Smartphone Quiet Hours):</strong> Tap <strong>Print Bedside Card</strong> to fetch fresh, real-time passages tailored to your selected categories on a single-page analog nightstand printout—so you can skip breaking news and leave your phone untouched during quiet hours.</li>',
+  '          <li><strong>Calendar Sync &amp; Unplanned Wake Times:</strong> Prefer subtle wrist or lock-screen taps instead? Tap <strong>Sync Full Day (.ics)</strong> for passive 10-minute calendar alerts (automatically scheduled for tonight and tomorrow morning). If you wake up earlier or later than planned, ignore the clock times and follow the <strong>+minute offsets</strong> (+10m, +25m, +45m, +90m) from when you opened your eyes—while keeping tonight&rsquo;s bedtime cutoffs fixed.</li>',
+  '        </ul>',
+  '      </div>',
+  '      <div class="guide-step">',
+  '        <div class="guide-step-title"><span class="guide-step-num">2</span> Cognitive Shuffle (Serial Diverse Imaging)</div>',
+  '        <p>When your mind is stuck replaying work or worries in bed, tap <strong>Start Shuffle</strong>. Visualize each neutral, unrelated object (e.g., <em>&ldquo;Copper kettle&rdquo;</em> or <em>&ldquo;Pine needle&rdquo;</em>) for 5 seconds until the next cue appears—scrambling logical thought loops so sleep onset happens naturally.</p>',
+  '      </div>',
+  '      <div class="guide-step">',
+  '        <div class="guide-step-title"><span class="guide-step-num">3</span> Ephemeral Mind Purge</div>',
+  '        <p>Dump active worries or tomorrow&rsquo;s to-dos before dimming the lights. If you need to keep them, tap <strong>Download</strong> (.txt) or <strong>Email Me</strong> first, then hit <strong>Release &amp; Dissolve</strong> to permanently wipe the text from browser memory.</p>',
+  '      </div>',
+  '      <div class="guide-step">',
+  '        <div class="guide-step-title"><span class="guide-step-num">4</span> Rest Efficacy Check-in &amp; Luna AI Coach</div>',
+  '        <p>Tap a 1&ndash;5 star rating and select your current barrier (such as <em>Racing Thoughts</em> or <em>Woke Up Mid-Night</em>), or ask <strong>Luna</strong> a specific timing question (e.g., <em>&ldquo;Had espresso at 4 PM, how should I adjust?&rdquo;</em>) for an immediate, science-grounded somatic action protocol.</p>',
+  '      </div>',
+  '      <div class="guide-footer-actions">',
+  '        <a href="https://morningheavy.com/blogs/news/why-we-built-the-anti-tracking-sleep-app-inside-the-morning-heavy-companion-by-robert-the-morning-heavy-team" target="_blank" rel="noopener noreferrer" class="action-btn" style="text-decoration: none;">Read Full Science Essay ↗</a>',
+  '        <button type="button" id="done-guide-btn" class="btn-primary" style="flex: 1;">Got It</button>',
+  '      </div>',
+  '    </div>',
+  '  </div>',
+  '  <script>',
+  '    var guideModal = document.getElementById("guide-modal");',
+  '    function openGuide() { guideModal.classList.add("open"); }',
+  '    function closeGuide() { guideModal.classList.remove("open"); }',
+  '    document.getElementById("open-guide-btn").addEventListener("click", openGuide);',
+  '    document.getElementById("footer-guide-btn").addEventListener("click", openGuide);',
+  '    document.getElementById("close-guide-btn").addEventListener("click", closeGuide);',
+  '    document.getElementById("done-guide-btn").addEventListener("click", closeGuide);',
+  '    guideModal.addEventListener("click", function(e) { if (e.target === guideModal) closeGuide(); });',
+  '    document.addEventListener("keydown", function(e) { if (e.key === "Escape") closeGuide(); });',
+  '    var FALLBACK_BANK = {',
+  '      inspirational: [',
+  '        { text: "Write it on your heart that every day is the best day in the year. He is rich who owns the day, and no one owns the day who allows it to be invaded with fret and anxiety. Finish every day and be done with it.", cite: "Ralph Waldo Emerson · Inspirational" },',
+  '        { text: "With the new day comes new strength and new thoughts. Do not look back at yesterday with regret; focus your energy on the quiet opportunities right in front of you this morning.", cite: "Eleanor Roosevelt · Inspirational" }',
+  '      ],',
+  '      religion: [',
+  '        { text: "Because of the Lord\u2019s great love we are not consumed, for his compassions never fail. They are new every morning; great is your faithfulness. I say to myself, The Lord is my portion; therefore I will wait for him.", cite: "Lamentations 3:22\u201324 · Scripture" },',
+  '        { text: "Let the morning bring me word of your unfailing love, for I have put my trust in you. Show me the way I should go, for to you I entrust my life.", cite: "Psalm 143:8 · Scripture" }',
+  '      ],',
+  '      proverbs: [',
+  '        { text: "The early morning has gold in its mouth. Whoever masters the first quiet hour of the day governs their attention rather than surrendering it to the noise of the crowd.", cite: "Traditional Proverb" },',
+  '        { text: "Lose an hour in the morning, and you will spend all day looking for it. Order your steps early with stillness and clarity before the urgent demands of the world begin.", cite: "Richard Whately · Proverb" }',
+  '      ],',
+  '      philosophy: [',
+  '        { text: "When you arise in the morning, think of what a precious privilege it is to be alive\u2014to breathe, to think, to enjoy, to love. Remember how much more productive it is to meet the day with gratitude than irritation.", cite: "Marcus Aurelius, Meditations · Philosophy" },',
+  '        { text: "Begin at once to live, and count each separate day as a separate life. He who has prepared himself for the day ahead meets every event with a calm and unshaken mind.", cite: "Seneca, Letters from a Stoic · Philosophy" }',
+  '      ]',
+  '    };',
+  '    var selectedReadingCats = ["inspirational"];',
+  '    var readCatButtons = document.querySelectorAll(".read-pill[data-cat]");',
+  '    var readNoneBtn = document.getElementById("read-none-btn");',
+  '    function syncReadingPillsUI() {',
+  '      var isNone = selectedReadingCats.length === 0;',
+  '      readNoneBtn.classList.toggle("off", !isNone);',
+  '      readNoneBtn.querySelector(".read-icon").innerHTML = isNone ? "&#10003;" : "&#10005;";',
+  '      readCatButtons.forEach(function(btn) {',
+  '        var cat = btn.getAttribute("data-cat");',
+  '        var active = selectedReadingCats.indexOf(cat) !== -1;',
+  '        btn.classList.toggle("off", !active);',
+  '        btn.querySelector(".read-icon").innerHTML = active ? "&#10003;" : "&#10005;";',
+  '      });',
+  '      var box = document.getElementById("print-reading-container");',
+  '      box.style.display = isNone ? "none" : "block";',
+  '    }',
+  '    readCatButtons.forEach(function(btn) {',
+  '      btn.addEventListener("click", function() {',
+  '        var cat = btn.getAttribute("data-cat");',
+  '        var idx = selectedReadingCats.indexOf(cat);',
+  '        if (idx === -1) {',
+  '          selectedReadingCats.push(cat);',
+  '        } else {',
+  '          selectedReadingCats.splice(idx, 1);',
+  '        }',
+  '        syncReadingPillsUI();',
+  '        renderQuotesToPrint(buildFallbackQuotes(selectedReadingCats));',
+  '      });',
+  '    });',
+  '    readNoneBtn.addEventListener("click", function() {',
+  '      selectedReadingCats = [];',
+  '      syncReadingPillsUI();',
+  '    });',
+  '    function buildFallbackQuotes(cats) {',
+  '      if (!cats || cats.length === 0) return [];',
+  '      var pool = [];',
+  '      cats.forEach(function(c) {',
+  '        if (FALLBACK_BANK[c]) pool = pool.concat(FALLBACK_BANK[c]);',
+  '      });',
+  '      return pool.slice(0, 4);',
+  '    }',
+  '    function renderQuotesToPrint(quotes) {',
+  '      var box = document.getElementById("print-reading-container");',
+  '      if (!quotes || quotes.length === 0) {',
+  '        box.style.display = "none";',
+  '        return;',
+  '      }',
+  '      box.style.display = "block";',
+  '      var mid = Math.ceil(quotes.length / 2);',
+  '      var leftItems = quotes.slice(0, mid);',
+  '      var rightItems = quotes.slice(mid);',
+  '      function buildCol(items) {',
+  '        return items.map(function(q) {',
+  '          return "<div class=\\"print-quote-item\\"><span class=\\"print-quote-text\\">&ldquo;" + q.text + "&rdquo;</span><span class=\\"print-quote-cite\\">&mdash; " + q.cite + "</span></div>";',
+  '        }).join("");',
+  '      }',
+  '      document.getElementById("print-reading-grid").innerHTML = "<div>" + buildCol(leftItems) + "</div><div>" + buildCol(rightItems) + "</div>";',
+  '    }',
+  '    syncReadingPillsUI();',
+  '    renderQuotesToPrint(buildFallbackQuotes(selectedReadingCats));',
+  '    var activePhase = "evening";',
+  '    var bedtimeInput = document.getElementById("bedtime-input");',
+  '    var waketimeInput = document.getElementById("waketime-input");',
+  '    var tabEvening = document.getElementById("tab-evening");',
+  '    var tabMorning = document.getElementById("tab-morning");',
+  '    var eveningBar = document.getElementById("evening-input-bar");',
+  '    var morningBar = document.getElementById("morning-input-bar");',
+  '    var cycleRow = document.getElementById("cycle-suggestions-row");',
+  '    var rec5WakeMin = 0;',
+  '    var rec6WakeMin = 0;',
+  '    var recBedMin = 0;',
+  '    tabEvening.addEventListener("click", function() {',
+  '      activePhase = "evening";',
+  '      tabEvening.className = "seg-btn active-evening";',
+  '      tabMorning.className = "seg-btn";',
+  '      eveningBar.style.display = "flex";',
+  '      morningBar.style.display = "none";',
+  '      cycleRow.style.display = "none";',
+  '      updateTimeline();',
+  '    });',
+  '    tabMorning.addEventListener("click", function() {',
+  '      activePhase = "morning";',
+  '      tabMorning.className = "seg-btn active-morning";',
+  '      tabEvening.className = "seg-btn";',
+  '      morningBar.style.display = "flex";',
+  '      eveningBar.style.display = "none";',
+  '      cycleRow.style.display = "flex";',
+  '      updateTimeline();',
+  '    });',
+  '    var customizeToggle = document.getElementById("customize-toggle");',
+  '    var filterDrawer = document.getElementById("filter-drawer");',
+  '    customizeToggle.addEventListener("click", function() {',
+  '      var isOpen = filterDrawer.classList.toggle("open");',
+  '      document.getElementById("customize-arrow").innerHTML = isOpen ? "&#9652;" : "&#9662;";',
+  '    });',
+  '    var includeCaffeine = true;',
+  '    var includeAlcohol = true;',
+  '    var includeWorkout = false;',
+  '    var includeNicotine = false;',
+  '    function bindToggle(btnId, iconId, getter, setter) {',
+  '      var btn = document.getElementById(btnId);',
+  '      var icon = document.getElementById(iconId);',
+  '      btn.addEventListener("click", function() {',
+  '        var next = !getter();',
+  '        setter(next);',
+  '        btn.classList.toggle("off", !next);',
+  '        icon.innerHTML = next ? "&#10003;" : "&#10005;";',
+  '        updateTimeline();',
+  '      });',
+  '    }',
+  '    bindToggle("toggle-caffeine", "icon-caffeine", function() { return includeCaffeine; }, function(v) { includeCaffeine = v; });',
+  '    bindToggle("toggle-alcohol", "icon-alcohol", function() { return includeAlcohol; }, function(v) { includeAlcohol = v; });',
+  '    bindToggle("toggle-workout", "icon-workout", function() { return includeWorkout; }, function(v) { includeWorkout = v; });',
+  '    bindToggle("toggle-nicotine", "icon-nicotine", function() { return includeNicotine; }, function(v) { includeNicotine = v; });',
+  '    function formatClock(totalMins) {',
+  '      var t = ((totalMins % 1440) + 1440) % 1440;',
+  '      var hours = Math.floor(t / 60);',
+  '      var mins = t % 60;',
+  '      var period = hours >= 12 ? "PM" : "AM";',
+  '      hours = hours % 12 || 12;',
+  '      return hours + ":" + (mins < 10 ? "0" : "") + mins + " " + period;',
+  '    }',
+  '    function toInputTime(totalMins) {',
+  '      var t = ((totalMins % 1440) + 1440) % 1440;',
+  '      var hours = Math.floor(t / 60);',
+  '      var mins = t % 60;',
+  '      return (hours < 10 ? "0" : "") + hours + ":" + (mins < 10 ? "0" : "") + mins;',
+  '    }',
+  '    function formatDuration(mins) {',
+  '      var h = Math.floor(mins / 60);',
+  '      var m = mins % 60;',
+  '      return h + "h" + (m > 0 ? " " + m + "m" : "");',
+  '    }',
+  '    function renderRows(items, timeClass) {',
+  '      var html = "";',
+  '      items.forEach(function(item) {',
+  '        html += "<div class=\\"timeline-item\\"><div class=\\"timeline-label-group\\"><span class=\\"timeline-title\\">" + item.title + "</span><span class=\\"timeline-sub\\">" + item.sub + "</span></div><span class=\\"timeline-time " + timeClass + "\\">" + item.time + "</span></div>";',
+  '      });',
+  '      return html;',
+  '    }',
+  '    function updateCalendarHref() {',
+  '      var calBtn = document.getElementById("add-to-calendar-btn");',
+  '      var params = new URLSearchParams({',
+  '        bed: bedtimeInput.value,',
+  '        wake: waketimeInput.value,',
+  '        caff: includeCaffeine ? "1" : "0",',
+  '        alc: includeAlcohol ? "1" : "0",',
+  '        work: includeWorkout ? "1" : "0",',
+  '        nic: includeNicotine ? "1" : "0",',
+  '        tz: String(new Date().getTimezoneOffset())',
+  '      });',
+  '      calBtn.href = "/api/calendar.ics?" + params.toString();',
+  '    }',
+  '    function updateTimeline() {',
+  '      updateCalendarHref();',
+  '      var bParts = bedtimeInput.value.split(":");',
+  '      var bedMin = parseInt(bParts[0], 10) * 60 + parseInt(bParts[1], 10);',
+  '      var wParts = waketimeInput.value.split(":");',
+  '      var wakeMin = parseInt(wParts[0], 10) * 60 + parseInt(wParts[1], 10);',
+  '      rec5WakeMin = (bedMin + 15 + 450) % 1440;',
+  '      rec6WakeMin = (bedMin + 15 + 540) % 1440;',
+  '      recBedMin = ((wakeMin - 450 - 15) % 1440 + 1440) % 1440;',
+  '      document.getElementById("cycle-5-btn").textContent = formatClock(rec5WakeMin) + " (7.5h \\u00b7 5 cycles)";',
+  '      document.getElementById("cycle-6-btn").textContent = formatClock(rec6WakeMin) + " (9h \\u00b7 6 cycles)";',
+  '      var timeInBed = ((wakeMin - bedMin) + 1440) % 1440;',
+  '      if (timeInBed === 0) timeInBed = 1440;',
+  '      var netSleepMin = Math.max(0, timeInBed - 15);',
+  '      var banner = document.getElementById("sleep-duration-banner");',
+  '      if (netSleepMin < 420) {',
+  '        banner.className = "sleep-status-bar sleep-status-warn";',
+  '        banner.innerHTML = "<span><strong>Low Sleep Alert:</strong> Lights out at " + formatClock(bedMin) + " and waking at " + formatClock(wakeMin) + " yields ~<strong>" + formatDuration(netSleepMin) + "</strong> of sleep (adults need 7+ hours).</span>" +',
+  '          "<div class=\\"warn-action-row\\">" +',
+  '          "<button type=\\"button\\" class=\\"mini-fix-btn\\" id=\\"fix-bed-btn\\">Move Bedtime to " + formatClock(recBedMin) + "</button>" +',
+  '          "<button type=\\"button\\" class=\\"mini-fix-btn\\" id=\\"fix-wake-btn\\">Move Wake to " + formatClock(rec5WakeMin) + "</button>" +',
+  '          "</div>";',
+  '        document.getElementById("fix-bed-btn").addEventListener("click", function() {',
+  '          bedtimeInput.value = toInputTime(recBedMin);',
+  '          updateTimeline();',
+  '        });',
+  '        document.getElementById("fix-wake-btn").addEventListener("click", function() {',
+  '          waketimeInput.value = toInputTime(rec5WakeMin);',
+  '          updateTimeline();',
+  '        });',
+  '      } else {',
+  '        banner.className = "sleep-status-bar sleep-status-ok";',
+  '        banner.innerHTML = "<span>&#10003; Sleep window: <strong>~" + formatDuration(netSleepMin) + "</strong> (" + formatClock(bedMin) + " &rarr; " + formatClock(wakeMin) + ")</span><span style=\\"opacity: 0.85;\\">Meets 7h+ goal</span>";',
+  '      }',
+  '      document.getElementById("print-summary-line").textContent = "Bedtime: " + formatClock(bedMin) + "  |  Wake: " + formatClock(wakeMin) + "  (~" + formatDuration(netSleepMin) + " sleep)";',
+  '      var eveningItems = [];',
+  '      if (includeCaffeine) {',
+  '        eveningItems.push({ title: "Caffeine Cutoff", sub: "-10h \\u2022 Protect slow-wave sleep", time: formatClock(bedMin - 600) });',
+  '      }',
+  '      if (includeAlcohol) {',
+  '        eveningItems.push({ title: "Last Drink", sub: "-4h \\u2022 Allow alcohol clearance", time: formatClock(bedMin - 240) });',
+  '      }',
+  '      eveningItems.push({ title: "Final Meal", sub: "-3.5h \\u2022 Allow core temp to drop", time: formatClock(bedMin - 210) });',
+  '      if (includeWorkout) {',
+  '        eveningItems.push({ title: "Finish Intense Exercise", sub: "-3h \\u2022 Cool down before bed", time: formatClock(bedMin - 180) });',
+  '      }',
+  '      if (includeNicotine) {',
+  '        eveningItems.push({ title: "Nicotine Cutoff", sub: "-3h \\u2022 Prevent REM disruption", time: formatClock(bedMin - 180) });',
+  '      }',
+  '      eveningItems.push({ title: "Taper Fluids", sub: "-2h \\u2022 Prevent night awakenings", time: formatClock(bedMin - 120) });',
+  '      eveningItems.push({ title: "Dim Lights & Screens", sub: "-1.5h \\u2022 Cue melatonin release", time: formatClock(bedMin - 90) });',
+  '      eveningItems.push({ title: "Lights Out", sub: "Target sleep onset", time: formatClock(bedMin) });',
+  '      var morningItems = [',
+  '        { title: "Sunlight & Water", sub: "+10m \\u2022 16 oz water & 10-15m outdoor light", time: formatClock(wakeMin + 10) },',
+  '        { title: "Morning Movement", sub: "+25m \\u2022 10-20m brisk walk, mobility, or cold rinse", time: formatClock(wakeMin + 25) },',
+  '        { title: "Phone Buffer Ends", sub: "+45m \\u2022 Safe window for screens", time: formatClock(wakeMin + 45) }',
+  '      ];',
+  '      if (includeCaffeine) {',
+  '        morningItems.push({ title: "Caffeine & Protein Meal", sub: "+90m \\u2022 Coffee + 30g protein", time: formatClock(wakeMin + 90) });',
+  '      } else {',
+  '        morningItems.push({ title: "Protein Breakfast", sub: "+60m \\u2022 30g protein metabolic anchor", time: formatClock(wakeMin + 60) });',
+  '      }',
+  '      if (activePhase === "evening") {',
+  '        document.getElementById("active-tab-results").innerHTML = renderRows(eveningItems, "time-evening");',
+  '      } else {',
+  '        document.getElementById("active-tab-results").innerHTML = renderRows(morningItems, "time-morning");',
+  '      }',
+  '      document.getElementById("print-evening-list").innerHTML = renderRows(eveningItems, "time-evening");',
+  '      document.getElementById("print-morning-list").innerHTML = renderRows(morningItems, "time-morning");',
+  '    }',
+  '    document.getElementById("cycle-5-btn").addEventListener("click", function() {',
+  '      waketimeInput.value = toInputTime(rec5WakeMin);',
+  '      updateTimeline();',
+  '    });',
+  '    document.getElementById("cycle-6-btn").addEventListener("click", function() {',
+  '      waketimeInput.value = toInputTime(rec6WakeMin);',
+  '      updateTimeline();',
+  '    });',
+  '    bedtimeInput.addEventListener("change", updateTimeline);',
+  '    waketimeInput.addEventListener("change", updateTimeline);',
+  '    updateTimeline();',
+  '    document.getElementById("print-routine-btn").addEventListener("click", async function() {',
+  '      if (selectedReadingCats.length === 0) {',
+  '        document.getElementById("print-reading-container").style.display = "none";',
+  '        window.print();',
+  '        return;',
+  '      }',
+  '      var btn = document.getElementById("print-routine-btn");',
+  '      var label = document.getElementById("print-btn-label");',
+  '      btn.disabled = true;',
+  '      label.textContent = "Curating Reading...";',
+  '      try {',
+  '        var res = await fetch("/api/morning-reading", {',
+  '          method: "POST",',
+  '          headers: { "Content-Type": "application/json" },',
+  '          body: JSON.stringify({ categories: selectedReadingCats })',
+  '        });',
+  '        if (!res.ok) throw new Error("Edge fetch failed");',
+  '        var data = await res.json();',
+  '        if (data.quotes && data.quotes.length > 0) {',
+  '          renderQuotesToPrint(data.quotes);',
+  '        } else {',
+  '          renderQuotesToPrint(buildFallbackQuotes(selectedReadingCats));',
+  '        }',
+  '      } catch (e) {',
+  '        renderQuotesToPrint(buildFallbackQuotes(selectedReadingCats));',
+  '      } finally {',
+  '        btn.disabled = false;',
+  '        label.textContent = "Print Bedside Card";',
+  '        window.print();',
+  '      }',
+  '    });',
+  '    document.getElementById("add-to-calendar-btn").addEventListener("click", function() {',
+  '      updateCalendarHref();',
+  '      if (/Android/i.test(navigator.userAgent)) {',
+  '        document.getElementById("android-cal-hint").style.display = "block";',
+  '      }',
+  '    });',
+  '    var NOUNS = ["Velvet cushion", "Pine needle", "Lighthouse", "Amber jar", "Morning dew", "Saddle stitch", "Willow bark", "Copper kettle", "River pebble", "Cedar box", "Folded linen", "Driftwood", "Clay teapot", "Fern leaf", "Mossy stone", "Canvas sail", "Warm wool", "Paper crane", "Silver coin", "Acorn cap"];',
+  '    var shuffleInterval = null;',
+  '    var shuffleDisplay = document.getElementById("shuffle-display");',
+  '    var shuffleToggle = document.getElementById("shuffle-toggle-btn");',
+  '    function pickNoun() { shuffleDisplay.textContent = NOUNS[Math.floor(Math.random() * NOUNS.length)]; }',
+  '    shuffleToggle.addEventListener("click", function() {',
+  '      if (shuffleInterval) { clearInterval(shuffleInterval); shuffleInterval = null; shuffleToggle.textContent = "Start Shuffle"; }',
+  '      else { pickNoun(); shuffleInterval = setInterval(pickNoun, 5000); shuffleToggle.textContent = "Pause Shuffle"; }',
+  '    });',
+  '    document.getElementById("shuffle-next-btn").addEventListener("click", pickNoun);',
+  '    var purgeInput = document.getElementById("purge-input");',
+  '    document.getElementById("dissolve-btn").addEventListener("click", function() {',
+  '      purgeInput.style.transition = "opacity 0.6s ease"; purgeInput.style.opacity = "0";',
+  '      setTimeout(function() { purgeInput.value = ""; purgeInput.style.opacity = "1"; }, 600);',
+  '    });',
+  '    document.getElementById("download-purge-btn").addEventListener("click", function() {',
+  '      var text = purgeInput.value.trim(); if (!text) return;',
+  '      var timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });',
+  '      var fileData = "MORNING HEAVY - MIND PURGE OFFLOAD\\nTime: " + timeStr + "\\n\\nNOTES:\\n" + text;',
+  '      var blob = new Blob([fileData], { type: "text/plain;charset=utf-8" });',
+  '      var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "morning-heavy-purge-" + Date.now() + ".txt"; a.click(); URL.revokeObjectURL(a.href);',
+  '    });',
+  '    document.getElementById("email-purge-btn").addEventListener("click", function() {',
+  '      var text = purgeInput.value.trim(); if (!text) return;',
+  '      window.location.href = "mailto:?subject=" + encodeURIComponent("Morning Heavy - Mind Purge Offload") + "&body=" + encodeURIComponent(text);',
+  '    });',
+  '    var currentRating = 0; var currentStruggle = "";',
+  '    var stars = document.querySelectorAll(".star-btn");',
+  '    stars.forEach(function(star) {',
+  '      star.addEventListener("click", function() {',
+  '        currentRating = parseInt(star.getAttribute("data-value"), 10);',
+  '        stars.forEach(function(s) { s.classList.toggle("active", parseInt(s.getAttribute("data-value"), 10) <= currentRating); });',
+  '        document.getElementById("struggle-chips").style.display = "block";',
+  '        document.getElementById("get-advice-btn").style.display = "block";',
+  '      });',
+  '    });',
+  '    var chips = document.querySelectorAll(".chip-btn");',
+  '    chips.forEach(function(chip) {',
+  '      chip.addEventListener("click", function() {',
+  '        chips.forEach(function(c) { c.classList.remove("selected"); });',
+  '        chip.classList.add("selected");',
+  '        currentStruggle = chip.getAttribute("data-reason");',
+  '      });',
+  '    });',
+  '    document.getElementById("get-advice-btn").addEventListener("click", async function() {',
+  '      var btn = document.getElementById("get-advice-btn"); btn.disabled = true; btn.textContent = "Formulating Action Protocol...";',
+  '      try {',
+  '        var res = await fetch("/api/feedback-advice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rating: currentRating, struggle: currentStruggle || "General Check-in" }) });',
+  '        var data = await res.json(); document.getElementById("advice-text").textContent = data.advice; document.getElementById("advice-output-box").style.display = "block";',
+  '      } catch (e) {',
+  '        document.getElementById("advice-text").textContent = "Step out of bed into low ambient light for 15 minutes. Reset with slow physiological sighs."; document.getElementById("advice-output-box").style.display = "block";',
+  '      } finally { btn.disabled = false; btn.textContent = "Update Action Protocol"; }',
+  '    });',
+  '    document.getElementById("download-advice-btn").addEventListener("click", function() {',
+  '      var advice = document.getElementById("advice-text").textContent;',
+  '      var blob = new Blob([advice], { type: "text/plain;charset=utf-8" });',
+  '      var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "morning-heavy-protocol-" + Date.now() + ".txt"; a.click(); URL.revokeObjectURL(a.href);',
+  '    });',
+  '    document.getElementById("email-advice-btn").addEventListener("click", function() {',
+  '      var advice = document.getElementById("advice-text").textContent;',
+  '      window.location.href = "mailto:?subject=" + encodeURIComponent("Morning Heavy - Rest Protocol") + "&body=" + encodeURIComponent(advice);',
+  '    });',
+  '    document.getElementById("luna-ask-btn").addEventListener("click", async function() {',
+  '      var input = document.getElementById("luna-query"); var out = document.getElementById("luna-output"); var val = input.value.trim(); if (!val) return;',
+  '      out.style.display = "block"; out.textContent = "Consulting circadian models...";',
+  '      try {',
+  '        var res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: val }) });',
+  '        var data = await res.json(); out.textContent = data.response; input.value = "";',
+  '      } catch (e) { out.textContent = "Take two deep nasal breaths and release slowly through the mouth."; }',
+  '    });',
+  '  </script>',
+  '</body>',
+  '</html>'
+].join('\n');
