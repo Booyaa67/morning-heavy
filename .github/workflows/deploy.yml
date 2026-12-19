@@ -31,10 +31,12 @@ jobs:
       - name: Build E1001 Firmware
         working-directory: firmware
         run: pio run
+      - name: Verify Firmware Binary Exists
+        run: find firmware/.pio -name "*.bin" -ls
       - name: Upload Release Binary
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           files: |
-            firmware/.pio/build/reterminal_e1001/firmware.bin
+            firmware/.pio/build/*/firmware.bin
             firmware/version.json
