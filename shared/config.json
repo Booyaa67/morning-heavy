@@ -1,0 +1,16 @@
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-12-18",
+  "eveningCutoffs": [
+    { "id": "caffeine", "label": "Caffeine Cutoff", "offsetMinutes": -600 },
+    { "id": "lastMeal", "label": "Last Meal", "offsetMinutes": -180 },
+    { "id": "dimLights", "label": "Dim Lights", "offsetMinutes": -120 },
+    { "id": "screensOff", "label": "Screens Off", "offsetMinutes": -60 }
+  ],
+  "morningAnchors": [
+    { "id": "sunlight", "label": "Sunlight", "offsetMinutes": 10 },
+    { "id": "movement", "label": "Movement", "offsetMinutes": 25 },
+    { "id": "phoneBuffer", "label": "Phone Buffer", "offsetMinutes": 45 },
+    { "id": "caffeineProtein", "label": "Caffeine & Protein", "offsetMinutes": 90 }
+  ]
+}

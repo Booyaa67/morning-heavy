@@ -1,0 +1,40 @@
+name: Deploy Web App & E1001 Firmware
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  deploy-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy Cloudflare Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: worker
+
+  build-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build E1001 Firmware
+        working-directory: firmware
+        run: pio run
+      - name: Upload Release Binary
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          files: |
+            firmware/.pio/build/reterminal_e1001/firmware.bin
+            firmware/version.json
