@@ -11,15 +11,17 @@
 #include "TFT_eSPI.h" // Provided by Seeed_GFX (includes EPaper)
 
 // --- Web App, OTA & Time Configuration ---
-#define WEB_APP_URL       "https://sleep.morningheavy.com"
-#define PAIRING_CODE      "1234" // 4-digit code matching your web app publish call
-#define CURRENT_VERSION   "2.1.0"
+#define WEB_APP_URL         "https://sleep.morningheavy.com"
+#define CURRENT_VERSION     "2.1.1"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
-#define NTP_SERVER        "pool.ntp.org"
-#define GMT_OFFSET_SEC    -18000 // EST (UTC-5)
-#define DAYLIGHT_OFFSET   3600   // DST (+1h)
+#define NTP_SERVER          "pool.ntp.org"
+#define GMT_OFFSET_SEC      -18000 // EST (UTC-5)
+#define DAYLIGHT_OFFSET     3600   // DST (+1h)
+
+// --- Unique Hardware-Derived Pairing Code ---
+String pairingCode = "0000"; // Generated from ESP32-S3 eFuse MAC on boot
 
 // --- Active Schedule (Updated dynamically by KV Relay) ---
 int targetBedHour   = 22;
@@ -113,7 +115,7 @@ bool pullScheduleFromRelay() {
   client.setInsecure();
 
   HTTPClient http;
-  String endpoint = String(WEB_APP_URL) + "/api/relay/pull?code=" + String(PAIRING_CODE);
+  String endpoint = String(WEB_APP_URL) + "/api/relay/pull?code=" + pairingCode;
   http.begin(client, endpoint);
   http.setTimeout(8000);
 
@@ -289,7 +291,7 @@ void drawFooter(const char* statusMsg) {
   tft.setCursor(25, 418);
   tft.print("Green: Mode  |  White 1: Shuffle  |  White 2: Reading");
   tft.setCursor(25, 444);
-  tft.printf("%s  |  v%s  |  Code %s", statusMsg, CURRENT_VERSION, PAIRING_CODE);
+  tft.printf("%s  |  v%s  |  Code %s", statusMsg, CURRENT_VERSION, pairingCode.c_str());
   tft.update();
 }
 
@@ -392,7 +394,16 @@ void setupOTA() {
 void setup() {
   Serial.begin(115200);
   delay(2000);
+
+  // Derive permanent 4-digit pairing code from ESP32-S3 factory MAC ID
+  uint64_t chipId = ESP.getEfuseMac();
+  int uniqueNum = (int)(chipId % 10000);
+  char codeBuf[5];
+  snprintf(codeBuf, sizeof(codeBuf), "%04d", uniqueNum);
+  pairingCode = String(codeBuf);
+
   Serial.printf("\nMorning Heavy Circadian Companion v%s booting...\n", CURRENT_VERSION);
+  Serial.printf("Unique device pairing code: %s\n", pairingCode.c_str());
 
   pinMode(BTN_PHASE, INPUT_PULLUP);
   pinMode(BTN_SHUFFLE, INPUT_PULLUP);
