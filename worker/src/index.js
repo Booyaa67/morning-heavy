@@ -722,7 +722,7 @@ const HTML_CONTENT = [
   '      </div>',
   '      <div class="guide-step">',
   '        <div class="guide-step-title"><span class="guide-step-num">E2</span> Pairing &amp; Physical Button Controls (No Touchscreen)</div>',
-  '        <p>Enter your device&rsquo;s <strong>6-digit code</strong> in the <strong>Sync to E1001</strong> box above to link the web app, or use the 3 physical buttons on the <strong>top edge</strong> phone-free:</p>',
+  '        <p>Enter your device&rsquo;s <strong>6-digit code</strong> in the pairing box above to <strong>Sync to E1001</strong> (push web edits to your device) or <strong>Pull from E1001</strong> (load your latest on-device times back into the web calculator). You can also use the 3 physical buttons on the <strong>top edge</strong> phone-free:</p>',
   '        <ul class="guide-bullets">',
   '          <li><strong>Green Button:</strong> Short press toggles <em>Evening Wind-Down</em> / <em>Morning Anchors</em>. Hold <strong>2s</strong> to force an instant sync.</li>',
   '          <li><strong>White 1 Button:</strong> Short press cycles to the next <em>Cognitive Shuffle</em> word.</li>',
