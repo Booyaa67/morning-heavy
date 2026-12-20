@@ -26,7 +26,7 @@ export default {
         const body = await request.json();
         const code = String(body.code || '').trim();
 
-        if (!/^\d{4}$/.test(code)) {
+        if (!/^\d{6}$/.test(code)) {
           return new Response(JSON.stringify({ error: 'Code must be 4 digits' }), {
             status: 400,
             headers: { 'Content-Type': 'application/json' }
@@ -67,8 +67,8 @@ export default {
 
       const code = String(url.searchParams.get('code') || '').trim();
 
-      if (!/^\d{4}$/.test(code)) {
-        return new Response(JSON.stringify({ error: 'Missing or invalid 4-digit code' }), {
+      if (!/^\d{6}$/.test(code)) {
+        return new Response(JSON.stringify({ error: 'Missing or invalid 6-digit code' }), {
           status: 400,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -417,7 +417,7 @@ const HTML_CONTENT = [
   '    .action-btn:disabled { opacity: 0.65; cursor: wait; }',
   '    .calc-actions { display: flex; gap: 8px; margin-top: 12px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 12px; }',
   '    .e1001-sync-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }',
-  '    .e1001-code-input { width: 88px; background: #0b1120; border: 1px solid #334155; color: #fff; padding: 9px 10px; font-size: 0.9rem; font-weight: 700; letter-spacing: 0.14em; text-align: center; border-radius: 6px; }',
+  '    .e1001-code-input { width: 112px; background: #0b1120; border: 1px solid #334155; color: #fff; padding: 9px 10px; font-size: 0.9rem; font-weight: 700; letter-spacing: 0.14em; text-align: center; border-radius: 6px; }',
   '    .e1001-status { display: none; margin-top: 6px; font-size: 0.74rem; color: #6ee7b7; }',
   '    .e1001-status.error { color: #fca5a5; }',
   '    .android-hint-box { display: none; margin-top: 10px; padding: 10px 12px; background: #0b1120; border: 1px solid #334155; border-radius: 8px; font-size: 0.76rem; color: #cbd5e1; line-height: 1.4; }',
@@ -583,7 +583,7 @@ const HTML_CONTENT = [
   '          </button>',
   '        </div>',
   '        <div class="e1001-sync-row">',
-  '          <input type="text" id="e1001-code-input" class="e1001-code-input" maxlength="4" inputmode="numeric" placeholder="1234" value="1234" aria-label="4-digit E1001 pairing code">',
+  '          <input type="text" id="e1001-code-input" class="e1001-code-input" maxlength="6" inputmode="numeric" placeholder="123456" value="" aria-label="6-digit E1001 pairing code">',
   '          <button type="button" id="sync-e1001-btn" class="action-btn" style="border-color: rgba(56,189,248,0.45); color: #e0f2fe;">',
   '            <span id="sync-e1001-label">Sync to E1001</span>',
   '          </button>',
@@ -1011,10 +1011,10 @@ const HTML_CONTENT = [
   '      var btn = document.getElementById("sync-e1001-btn");',
   '      var label = document.getElementById("sync-e1001-label");',
   '      var status = document.getElementById("e1001-sync-status");',
-  '      if (!/^\\d{4}$/.test(code)) {',
+  '      if (!/^\\d{6}$/.test(code)) {',
   '        status.className = "e1001-status error";',
   '        status.style.display = "block";',
-  '        status.textContent = "Enter a 4-digit pairing code (e.g., 1234).";',
+  '        status.textContent = "Enter a 6-digit pairing code (e.g., 123456).";',
   '        return;',
   '      }',
   '      btn.disabled = true;',

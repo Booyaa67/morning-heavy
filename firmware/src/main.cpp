@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.3"
+#define CURRENT_VERSION     "2.1.4"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -21,7 +21,7 @@
 #define DAYLIGHT_OFFSET     3600   // DST (+1h)
 
 // --- Unique Hardware-Derived Pairing Code ---
-String pairingCode = "0000"; // Generated from ESP32-S3 eFuse MAC on boot
+String pairingCode = "000000"; // Generated from ESP32-S3 eFuse MAC on boot
 
 // --- Active Schedule (Updated by KV Relay or On-Device Adjuster) ---
 int targetBedHour   = 22;
@@ -444,9 +444,9 @@ void setup() {
 
   // Derive permanent 4-digit pairing code from ESP32-S3 factory MAC ID
   uint64_t chipId = ESP.getEfuseMac();
-  int uniqueNum = (int)(chipId % 10000);
-  char codeBuf[5];
-  snprintf(codeBuf, sizeof(codeBuf), "%04d", uniqueNum);
+  int uniqueNum = (int)(chipId % 1000000);
+  char codeBuf[7];
+  snprintf(codeBuf, sizeof(codeBuf), "%06d", uniqueNum);
   pairingCode = String(codeBuf);
 
   Serial.printf("\nMorning Heavy Circadian Companion v%s booting...\n", CURRENT_VERSION);
