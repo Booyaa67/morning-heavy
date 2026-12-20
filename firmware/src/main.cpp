@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.4"
+#define CURRENT_VERSION     "2.1.5"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -170,6 +170,45 @@ bool pullScheduleFromRelay() {
   Serial.printf("Relay updated schedule -> Bed %02d:%02d | Wake %02d:%02d\n",
                 targetBedHour, targetBedMin, targetWakeHour, targetWakeMin);
   return true;
+}
+
+// --- Cloudflare KV Relay Push (Save On-Device Edits) ---
+bool pushScheduleToRelay() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  String endpoint = String(WEB_APP_URL) + "/api/relay/push";
+  http.begin(client, endpoint);
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(8000);
+
+  StaticJsonDocument<512> doc;
+  doc["code"] = pairingCode;
+  char bedBuf[6], wakeBuf[6];
+  snprintf(bedBuf, sizeof(bedBuf), "%02d:%02d", targetBedHour, targetBedMin);
+  snprintf(wakeBuf, sizeof(wakeBuf), "%02d:%02d", targetWakeHour, targetWakeMin);
+  doc["bed"]  = bedBuf;
+  doc["wake"] = wakeBuf;
+  doc["caff"] = includeCaffeine;
+  doc["alc"]  = includeAlcohol;
+  doc["work"] = includeWorkout;
+  doc["nic"]  = includeNicotine;
+
+  String body;
+  serializeJson(doc, body);
+
+  int code = http.POST(body);
+  http.end();
+
+  if (code == 200) {
+    Serial.printf("Relay push OK -> Bed %s | Wake %s\n", bedBuf, wakeBuf);
+    return true;
+  }
+  Serial.printf("Relay push failed (HTTP %d)\n", code);
+  return false;
 }
 
 // --- GitHub Releases Auto-OTA ---
@@ -508,6 +547,9 @@ void loop() {
         if (currentMode == MODE_SET_WAKE) {
           currentMode = MODE_SET_BED;
         } else if (currentMode == MODE_SET_BED) {
+          if (pushScheduleToRelay()) {
+            beepDouble();
+          }
           currentMode = MODE_MORNING; // Save & show recalculated anchors
         } else {
           currentMode = (currentMode == MODE_EVENING) ? MODE_MORNING : MODE_EVENING;
