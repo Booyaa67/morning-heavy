@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.8"
+#define CURRENT_VERSION     "2.1.9"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -65,6 +65,7 @@ int currentNounIdx = (int)(esp_random() % NUM_NOUNS);
 // --- Fallback Morning Reading ---
 String readingText = "Start your morning with quiet stillness before checking screens. Let natural light, water, and movement set your pace for the day.";
 String readingCite = "Morning Heavy · Quiet Hours";
+String readingCatsJson = "[\"inspirational\",\"religion\",\"proverbs\",\"philosophy\"]";
 
 // Debounce, Long-Press & Refresh Intervals
 const unsigned long DEBOUNCE_MS      = 250;
@@ -166,6 +167,11 @@ bool pullScheduleFromRelay() {
   if (doc.containsKey("alc"))  includeAlcohol  = doc["alc"].as<bool>();
   if (doc.containsKey("work")) includeWorkout  = doc["work"].as<bool>();
   if (doc.containsKey("nic"))  includeNicotine = doc["nic"].as<bool>();
+  if (doc.containsKey("readingCats")) {
+    String out;
+    serializeJson(doc["readingCats"], out);
+    readingCatsJson = out;
+  }
 
   Serial.printf("Relay updated schedule -> Bed %02d:%02d | Wake %02d:%02d\n",
                 targetBedHour, targetBedMin, targetWakeHour, targetWakeMin);
@@ -315,7 +321,7 @@ void fetchMorningReading() {
   http.addHeader("Content-Type", "application/json");
   http.setTimeout(8000);
 
-  int code = http.POST("{\"categories\":[\"inspirational\",\"religion\",\"proverbs\",\"philosophy\"]}");
+  int code = http.POST("{\"categories\":" + readingCatsJson + "}");
   if (code == 200) {
     String payload = http.getString();
     StaticJsonDocument<2048> doc;
