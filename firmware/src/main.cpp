@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.6"
+#define CURRENT_VERSION     "2.1.7"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -380,9 +380,7 @@ void drawHeader(const String& subtitle) {
   tft.print(getFormattedNow());
   tft.setCursor(640, 52);
   if (WiFi.status() != WL_CONNECTED) {
-    tft.printf("No WiFi | %d%%", readBatteryPercent());
-  } else {
-    tft.printf("Bat: %d%%", readBatteryPercent());
+    tft.print("No WiFi");
   }
   tft.drawLine(25, 76, 775, 76, TFT_BLACK);
 }
