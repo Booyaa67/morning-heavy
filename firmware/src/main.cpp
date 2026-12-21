@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.7"
+#define CURRENT_VERSION     "2.1.8"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -315,7 +315,7 @@ void fetchMorningReading() {
   http.addHeader("Content-Type", "application/json");
   http.setTimeout(8000);
 
-  int code = http.POST("{\"categories\":[\"inspirational\",\"philosophy\",\"proverbs\"]}");
+  int code = http.POST("{\"categories\":[\"inspirational\",\"religion\",\"proverbs\",\"philosophy\"]}");
   if (code == 200) {
     String payload = http.getString();
     StaticJsonDocument<2048> doc;
