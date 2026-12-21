@@ -208,45 +208,85 @@ export default {
     if (url.pathname === '/api/morning-reading' && request.method === 'POST') {
       try {
         const body = await request.json().catch(() => ({}));
-        const validCats = Array.isArray(body.categories) && body.categories.length > 0 ? body.categories : ['inspirational'];
+        const validCats = Array.isArray(body.categories) && body.categories.length > 0
+          ? body.categories
+          : ['inspirational', 'religion', 'proverbs', 'philosophy'];
         const quotes = [];
 
-        // 1. Fetch real quotes from ZenQuotes (no API key required)
-        if (validCats.some(c => ['inspirational', 'philosophy', 'proverbs'].includes(c))) {
-          const zRes = await fetch('https://zenquotes.io/api/quotes', {
-            headers: { 'User-Agent': 'MorningHeavy/1.0' }
-          });
-          if (zRes.ok) {
-            const zData = await zRes.json();
-            if (Array.isArray(zData)) {
-              const shuffled = zData.sort(() => Math.random() - 0.5);
-              for (const item of shuffled) {
-                if (quotes.length >= (validCats.includes('religion') ? 3 : 4)) break;
-                if (item && item.q && item.a && item.a !== 'Unknown') {
-                  quotes.push({ text: item.q.trim(), cite: item.a.trim() + ' · Quote' });
-                }
+        // 1. Inspirational Quotes (ZenQuotes)
+        if (validCats.includes('inspirational')) {
+          try {
+            const zRes = await fetch('https://zenquotes.io/api/random', {
+              headers: { 'User-Agent': 'MorningHeavy/1.0' }
+            });
+            if (zRes.ok) {
+              const zData = await zRes.json();
+              const item = Array.isArray(zData) ? zData[0] : null;
+              if (item && item.q && item.a && item.a !== 'Unknown') {
+                quotes.push({ text: item.q.trim(), cite: item.a.trim() + ' · Quote' });
               }
             }
-          }
+          } catch {}
         }
 
-        // 2. Fetch real scripture if religion category is requested
+        // 2. Religion / Scripture (bible-api.com)
         if (validCats.includes('religion')) {
-          const passages = [
-            'lamentations+3:22-24', 'psalm+118:24', 'proverbs+3:5-6',
-            'isaiah+40:31', 'psalm+90:14', 'matthew+11:28', 'psalm+143:8'
-          ];
-          const pick = passages[Math.floor(Math.random() * passages.length)];
-          const bRes = await fetch('https://bible-api.com/' + pick);
-          if (bRes.ok) {
-            const bData = await bRes.json();
-            if (bData && bData.text && bData.reference) {
-              quotes.push({
-                text: bData.text.replace(/\s+/g, ' ').trim(),
-                cite: bData.reference + ' · Scripture'
-              });
+          try {
+            const passages = [
+              'lamentations+3:22-24', 'psalm+118:24', 'isaiah+40:31',
+              'psalm+90:14', 'matthew+11:28', 'psalm+143:8', 'psalm+23:1-3'
+            ];
+            const pick = passages[Math.floor(Math.random() * passages.length)];
+            const bRes = await fetch('https://bible-api.com/' + pick);
+            if (bRes.ok) {
+              const bData = await bRes.json();
+              if (bData && bData.text && bData.reference) {
+                quotes.push({
+                  text: bData.text.replace(/\s+/g, ' ').trim(),
+                  cite: bData.reference + ' · Scripture'
+                });
+              }
             }
-          }
+          } catch {}
+        }
+
+        // 3. Proverbs (bible-api.com - Book of Proverbs)
+        if (validCats.includes('proverbs')) {
+          try {
+            const proverbs = [
+              'proverbs+3:5-6', 'proverbs+4:23', 'proverbs+16:3',
+              'proverbs+17:22', 'proverbs+27:17', 'proverbs+15:1', 'proverbs+16:9'
+            ];
+            const pick = proverbs[Math.floor(Math.random() * proverbs.length)];
+            const pRes = await fetch('https://bible-api.com/' + pick);
+            if (pRes.ok) {
+              const pData = await pRes.json();
+              if (pData && pData.text && pData.reference) {
+                quotes.push({
+                  text: pData.text.replace(/\s+/g, ' ').trim(),
+                  cite: pData.reference + ' · Proverb'
+                });
+              }
+            }
+          } catch {}
+        }
+
+        // 4. Philosophy (Stoic Quotes API)
+        if (validCats.includes('philosophy')) {
+          try {
+            const sRes = await fetch('https://stoic-quotes.com/api/quote', {
+              headers: { 'User-Agent': 'MorningHeavy/1.0' }
+            });
+            if (sRes.ok) {
+              const sData = await sRes.json();
+              if (sData && sData.text && sData.author) {
+                quotes.push({
+                  text: sData.text.trim(),
+                  cite: sData.author.trim() + ' · Philosophy'
+                });
+              }
+            }
+          } catch {}
         }
 
         if (quotes.length === 0) throw new Error('External quote sources unavailable');
