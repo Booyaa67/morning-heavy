@@ -207,68 +207,89 @@ export default {
     // API: Real-Time Morning Quiet-Hours Reading Generator (Zero Storage)
     if (url.pathname === '/api/morning-reading' && request.method === 'POST') {
       try {
-        if (!env.AI) {
-          throw new Error("Workers AI binding 'AI' is missing in settings.");
-        }
+        const body = await request.json().catch(() => ({}));
+        const validCats = Array.isArray(body.categories) && body.categories.length > 0 ? body.categories : ['inspirational'];
+        const quotes = [];
 
-        const { categories } = await request.json();
-        const validCats = Array.isArray(categories) && categories.length > 0 ? categories : ['inspirational'];
-        const categoryLabels = {
-          inspirational: 'Inspirational Quotes (complete, full-sentence uplifting reflections on starting the morning with purpose and clarity)',
-          religion: 'Religion / Scripture (complete, unabbreviated Bible verses or multi-verse passages suited for morning gratitude, renewal, and peace)',
-          proverbs: 'Proverbs & Wisdom (complete, unabbreviated classical proverbs or multi-sentence wisdom teachings)',
-          philosophy: 'Philosophy (complete, unabbreviated Stoic passages from Marcus Aurelius, Seneca, or Epictetus)'
-        };
-        const requestedDesc = validCats.map(c => categoryLabels[c] || c).join('; ');
-
-        const systemPrompt = [
-          'You curate complete, unabbreviated morning reading passages for a printed bedside card.',
-          'Generate exactly 4 distinct, full-length passages (each 35 to 60 words, 2 to 3 complete sentences or full scripture verses—never truncate or abbreviate quotes) drawn evenly across the requested categories: ' + requestedDesc + '.',
-          'Every passage MUST be real, accurate, complete, and properly attributed (no fabricated or cut-off quotes).',
-          'Return ONLY a valid JSON array of 4 objects with keys "text" and "cite" (include the category tag in cite, e.g. "Marcus Aurelius, Meditations · Philosophy" or "Lamentations 3:22–24 · Scripture").',
-          'Do not include markdown code fences or commentary—only raw JSON.'
-        ].join(' ');
-
-        const aiResponse = await env.AI.run(MODEL_ID, {
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: 'Generate 4 complete, unabbreviated morning reading passages now.' }
-          ],
-          temperature: 0.85,
-          max_tokens: 900
-        });
-
-        let raw = extractAiText(aiResponse).trim();
-        raw = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim();
-        const startIdx = raw.indexOf('[');
-        const endIdx = raw.lastIndexOf(']');
-        if (startIdx !== -1 && endIdx !== -1) {
-          raw = raw.slice(startIdx, endIdx + 1);
-        }
-
-        const parsed = JSON.parse(raw);
-        if (!Array.isArray(parsed) || parsed.length === 0) {
-          throw new Error('Invalid quote array');
-        }
-
-        const quotes = parsed.slice(0, 4).map(item => ({
-          text: String(item.text || '').replace(/^[“"]|[”"]$/g, '').trim(),
-          cite: String(item.cite || '').trim()
-        })).filter(q => q.text.length > 0);
-
-        return new Response(JSON.stringify({ quotes }), {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': 'no-store',
-            'Access-Control-Allow-Origin': '*'
+        // 1. Fetch real quotes from ZenQuotes (no API key required)
+        if (validCats.some(c => ['inspirational', 'philosophy', 'proverbs'].includes(c))) {
+          const zRes = await fetch('https://zenquotes.io/api/quotes', {
+            headers: { 'User-Agent': 'MorningHeavy/1.0' }
+          });
+          if (zRes.ok) {
+            const zData = await zRes.json();
+            if (Array.isArray(zData)) {
+              const shuffled = zData.sort(() => Math.random() - 0.5);
+              for (const item of shuffled) {
+                if (quotes.length >= (validCats.includes('religion') ? 3 : 4)) break;
+                if (item && item.q && item.a && item.a !== 'Unknown') {
+                  quotes.push({ text: item.q.trim(), cite: item.a.trim() + ' · Quote' });
+                }
+              }
+            }
           }
+        }
+
+        // 2. Fetch real scripture if religion category is requested
+        if (validCats.includes('religion')) {
+          const passages = [
+            'lamentations+3:22-24', 'psalm+118:24', 'proverbs+3:5-6',
+            'isaiah+40:31', 'psalm+90:14', 'matthew+11:28', 'psalm+143:8'
+          ];
+          const pick = passages[Math.floor(Math.random() * passages.length)];
+          const bRes = await fetch('https://bible-api.com/' + pick);
+          if (bRes.ok) {
+            const bData = await bRes.json();
+            if (bData && bData.text && bData.reference) {
+              quotes.push({
+                text: bData.text.replace(/\s+/g, ' ').trim(),
+                cite: bData.reference + ' · Scripture'
+              });
+            }
+          }
+        }
+
+        if (quotes.length === 0) throw new Error('External quote sources unavailable');
+
+        return new Response(JSON.stringify({ quotes: quotes.slice(0, 4) }), {
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
         });
       } catch (err) {
-        return new Response(JSON.stringify({ error: err.message }), {
-          status: 500,
-          headers: { 'Content-Type': 'application/json' }
+        return new Response(JSON.stringify({ error: err.message, quotes: [] }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
         });
       }
+    }
+
+    if (url.pathname === '/api/shuffle-words' && request.method === 'GET') {
+      const POOL = [
+        "Velvet cushion", "Pine needle", "Lighthouse", "Amber jar", "Morning dew",
+        "Saddle stitch", "Willow bark", "Copper kettle", "River pebble", "Cedar box",
+        "Folded linen", "Driftwood", "Clay teapot", "Fern leaf", "Mossy stone",
+        "Canvas sail", "Warm wool", "Paper crane", "Silver coin", "Acorn cap",
+        "Birch twig", "Glass marble", "Linen curtain", "Brass compass", "Oak leaf",
+        "Porcelain cup", "Wool blanket", "Chalk cliff", "Sea glass", "Leather strap",
+        "Tin whistle", "Balsa glider", "Slate tile", "Spruce cone", "Cotton thread",
+        "Pewter spoon", "Bamboo flute", "Flannel shirt", "Granite step", "Maple seed",
+        "Wicker basket", "Cork stopper", "Pebble path", "Iron hinge", "Satin ribbon",
+        "Clover bloom", "Harbor buoy", "Canvas tent", "Walnut shell", "Copper wire",
+        "Feather quill", "Reed mat", "Honeycomb", "Thistle pod", "Sand dollar",
+        "Suede glove", "Larch branch", "Pumice stone", "Wooden oar", "Teak tray"
+      ];
+      // Deterministic daily shuffle using YYYY-MM-DD so every day gets a fresh 20-word set
+      const today = new Date().toISOString().slice(0, 10);
+      let seed = 0;
+      for (let i = 0; i < today.length; i++) seed = (seed * 31 + today.charCodeAt(i)) >>> 0;
+      const copy = POOL.slice();
+      for (let i = copy.length - 1; i > 0; i--) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        const j = seed % (i + 1);
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return new Response(JSON.stringify({ date: today, words: copy.slice(0, 20) }), {
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+      });
     }
 
     // API: Luna Sleep Coach Chat Endpoint
