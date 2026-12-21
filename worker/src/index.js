@@ -719,7 +719,7 @@ const HTML_CONTENT = [
   '      </div>',
   '      <div class="guide-step">',
   '        <div class="guide-step-title"><span class="guide-step-num">E2</span> Pairing &amp; Physical Button Controls (No Touchscreen)</div>',
-  '        <p>Enter your device&rsquo;s <strong>6-digit code</strong> in the pairing box above to <strong>Sync E1001</strong> (automatically pulls your latest on-device times when you haven&rsquo;t edited the web app, or pushes your changes when you adjust them). You can also use the 3 physical buttons on the <strong>top edge</strong> phone-free:</p>',
+  '        <p>Enter your device&rsquo;s <strong>6-digit code</strong> in the pairing box above to <strong>Sync E1001</strong> (one smart button: if you haven&rsquo;t changed anything on the web app since your last sync, it pulls your latest on-device bedtime and wake time; if you adjust a time, click a recommended preset, or toggle a habit, it pushes your updated schedule to your E1001 for its next check-in or reboot). You can also use the 3 physical buttons on the <strong>top edge</strong> phone-free:</p>',
   '        <ul class="guide-bullets">',
   '          <li><strong>Green Button:</strong> Short press toggles <em>Evening Wind-Down</em> / <em>Morning Anchors</em>. Hold <strong>2s</strong> to force an instant sync.</li>',
   '          <li><strong>White 1 Button:</strong> Short press cycles to the next <em>Cognitive Shuffle</em> word.</li>',
