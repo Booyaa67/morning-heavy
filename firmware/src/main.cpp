@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.5"
+#define CURRENT_VERSION     "2.1.6"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -53,14 +53,14 @@ enum ViewMode {
 ViewMode currentMode = MODE_EVENING;
 
 // --- Cognitive Shuffle Nouns ---
-const char* NOUNS[] = {
+String NOUNS[] = {
   "Velvet cushion", "Pine needle", "Lighthouse", "Amber jar", "Morning dew",
   "Saddle stitch", "Willow bark", "Copper kettle", "River pebble", "Cedar box",
   "Folded linen", "Driftwood", "Clay teapot", "Fern leaf", "Mossy stone",
   "Canvas sail", "Warm wool", "Paper crane", "Silver coin", "Acorn cap"
 };
 const int NUM_NOUNS = sizeof(NOUNS) / sizeof(NOUNS[0]);
-int currentNounIdx = 0;
+int currentNounIdx = (int)(esp_random() % NUM_NOUNS);
 
 // --- Fallback Morning Reading ---
 String readingText = "Start your morning with quiet stillness before checking screens. Let natural light, water, and movement set your pace for the day.";
@@ -180,7 +180,7 @@ bool pushScheduleToRelay() {
   client.setInsecure();
 
   HTTPClient http;
-  String endpoint = String(WEB_APP_URL) + "/api/relay/push";
+  String endpoint = String(WEB_APP_URL) + "/api/relay/publish";
   http.begin(client, endpoint);
   http.addHeader("Content-Type", "application/json");
   http.setTimeout(8000);
@@ -277,12 +277,41 @@ void checkGitHubOTA() {
   }
 }
 
+void fetchShuffleWords() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  String endpoint = String(WEB_APP_URL) + "/api/shuffle-words";
+  http.begin(client, endpoint);
+  http.setTimeout(8000);
+
+  if (http.GET() == 200) {
+    String payload = http.getString();
+    StaticJsonDocument<2048> doc;
+    if (!deserializeJson(doc, payload)) {
+      JsonArray words = doc["words"];
+      for (int i = 0; i < NUM_NOUNS && i < (int)words.size(); i++) {
+        NOUNS[i] = words[i].as<String>();
+      }
+      currentNounIdx = (int)(esp_random() % NUM_NOUNS);
+      Serial.println("Fetched daily Cognitive Shuffle word set.");
+    }
+  }
+  http.end();
+}
+
 void fetchMorningReading() {
   if (WiFi.status() != WL_CONNECTED) return;
 
+  WiFiClientSecure client;
+  client.setInsecure();
+
   HTTPClient http;
   String endpoint = String(WEB_APP_URL) + "/api/morning-reading";
-  http.begin(endpoint);
+  http.begin(client, endpoint);
   http.addHeader("Content-Type", "application/json");
   http.setTimeout(8000);
 
@@ -293,8 +322,9 @@ void fetchMorningReading() {
     if (!deserializeJson(doc, payload)) {
       JsonArray quotes = doc["quotes"];
       if (quotes.size() > 0) {
-        readingText = quotes[0]["text"].as<String>();
-        readingCite = quotes[0]["cite"].as<String>();
+        int qIdx = esp_random() % quotes.size();
+        readingText = quotes[qIdx]["text"].as<String>();
+        readingCite = quotes[qIdx]["cite"].as<String>();
         Serial.println("Fetched live morning reading from Cloudflare Worker.");
       }
     }
@@ -328,6 +358,15 @@ void drawWordWrapped(const String& text, int x, int y, int maxWidth, int lineHei
   }
 }
 
+#define BAT_ADC_PIN 1  // Update if your E1001 board revision uses a different ADC pin
+
+int readBatteryPercent() {
+  uint32_t mv = analogReadMilliVolts(BAT_ADC_PIN) * 2; // 2:1 divider
+  if (mv < 3300) return 0;
+  if (mv > 4200) return 100;
+  return (int)((mv - 3300) * 100 / 900);
+}
+
 void drawHeader(const String& subtitle) {
   tft.fillScreen(TFT_WHITE);
   tft.setTextColor(TFT_BLACK, TFT_WHITE);
@@ -339,10 +378,16 @@ void drawHeader(const String& subtitle) {
   tft.print(subtitle);
   tft.setCursor(640, 26);
   tft.print(getFormattedNow());
+  tft.setCursor(640, 52);
+  if (WiFi.status() != WL_CONNECTED) {
+    tft.printf("No WiFi | %d%%", readBatteryPercent());
+  } else {
+    tft.printf("Bat: %d%%", readBatteryPercent());
+  }
   tft.drawLine(25, 76, 775, 76, TFT_BLACK);
 }
 
-void drawFooter(const char* statusMsg, const char* hintLine = "Green: Mode (Hold: Sync) | W1: Shuffle | W2: Read (Hold: Set Time)") {
+void drawFooter(const char* statusMsg, const char* hintLine = "W1: Shuffle | W2: Read (Hold: Set Time) | Green: Mode (Hold: Sync)") {
   tft.drawLine(25, 405, 775, 405, TFT_BLACK);
   tft.setTextSize(1);
   tft.setCursor(25, 420);
@@ -507,6 +552,31 @@ void setup() {
 
   WiFiManager wm;
   wm.setConfigPortalTimeout(180);
+  wm.setAPCallback([](WiFiManager *myWM) {
+    tft.fillScreen(TFT_WHITE);
+    tft.setTextColor(TFT_BLACK, TFT_WHITE);
+    tft.setTextSize(3);
+    tft.setCursor(30, 40);
+    tft.println("Wi-Fi Setup Mode");
+    tft.setTextSize(2);
+    tft.setCursor(30, 110);
+    tft.println("1. On your phone, connect to Wi-Fi:");
+    tft.setTextSize(3);
+    tft.setCursor(50, 150);
+    tft.println("SleepCoach-Setup");
+    tft.setTextSize(2);
+    tft.setCursor(30, 210);
+    tft.println("2. Open your browser to:");
+    tft.setTextSize(3);
+    tft.setCursor(50, 250);
+    tft.println("http://192.168.4.1");
+    tft.setTextSize(2);
+    tft.setCursor(30, 310);
+    tft.println("3. Choose your Wi-Fi & enter password.");
+    tft.setCursor(30, 360);
+    tft.println("(Portal stays open for 3 minutes)");
+    tft.update();
+  });
   if (wm.autoConnect("SleepCoach-Setup")) {
     Serial.printf("Connected! IP: %s\n", WiFi.localIP().toString().c_str());
     configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET, NTP_SERVER);
@@ -587,6 +657,7 @@ void loop() {
         } else {
           currentMode = MODE_READING;
           fetchMorningReading();
+  fetchShuffleWords();
         }
         lastRefreshTime = nowMs;
         renderScreen();
