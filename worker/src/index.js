@@ -337,6 +337,36 @@ export default {
     const MODEL_ID = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
     // API: Real-Time Morning Quiet-Hours Reading Generator (Zero Storage)
+    if (url.pathname === '/api/daily-art/debug' && request.method === 'GET') {
+      if (!env.AI) {
+        return new Response(JSON.stringify({ ok: false, error: "env.AI binding missing" }), {
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      try {
+        const aiRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+          messages: [
+            {
+              role: "system",
+              content: "Output ONLY raw SVG primitive tags (<line>, <circle>, <rect>) in a 240x120 coordinate space (x: 10..230, y: 10..110). Use 6 to 14 simple tags. No markdown, no prose, no <svg> wrapper."
+            },
+            {
+              role: "user",
+              content: "Draw a clean black-and-white line-art illustration of: minimalist sunrise over mountain peaks"
+            }
+          ],
+          max_tokens: 350
+        });
+        return new Response(JSON.stringify({ ok: true, response: aiRes?.response || aiRes }, null, 2), {
+          headers: { "Content-Type": "application/json" }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ ok: false, error: String(err) }), {
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+    }
+
     if (url.pathname === '/api/daily-art' && request.method === 'GET') {
       const forceRefresh = url.searchParams.get('refresh') === '1';
       let data = (!forceRefresh && env.SCHEDULES) ? await env.SCHEDULES.get('daily:art', { type: 'arrayBuffer' }) : null;
