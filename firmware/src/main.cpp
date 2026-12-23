@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.9"
+#define CURRENT_VERSION     "2.1.10"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -305,6 +305,44 @@ void fetchShuffleWords() {
       currentNounIdx = (int)(esp_random() % NUM_NOUNS);
       Serial.println("Fetched daily Cognitive Shuffle word set.");
     }
+  }
+  http.end();
+}
+
+
+// --- Daily Bitmap Art Screen Saver ---
+#define ART_W 240
+#define ART_H 120
+#define ART_BYTES ((ART_W * ART_H) / 8)
+#define SCREENSAVER_TIMEOUT_MS (5UL * 60UL * 1000UL)
+
+uint8_t dailyArtBuf[ART_BYTES];
+bool hasDailyArt = false;
+bool inScreenSaver = false;
+unsigned long lastActivityMs = 0;
+
+void fetchDailyArt() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  http.begin(client, String(WEB_APP_URL) + "/api/daily-art");
+  http.setTimeout(8000);
+
+  if (http.GET() == 200 && http.getSize() == ART_BYTES) {
+    WiFiClient* stream = http.getStreamPtr();
+    int totalRead = 0;
+    while (http.connected() && totalRead < ART_BYTES) {
+      int avail = stream->available();
+      if (avail > 0) {
+        totalRead += stream->readBytes(dailyArtBuf + totalRead, min(avail, ART_BYTES - totalRead));
+      }
+      delay(1);
+    }
+    hasDailyArt = (totalRead == ART_BYTES);
+    Serial.printf("Fetched daily art: %d bytes\n", totalRead);
   }
   http.end();
 }
@@ -661,6 +699,7 @@ void loop() {
         } else {
           currentMode = MODE_READING;
           fetchMorningReading();
+  fetchDailyArt();
   fetchShuffleWords();
         }
         lastRefreshTime = nowMs;
