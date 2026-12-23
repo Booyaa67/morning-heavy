@@ -4,27 +4,120 @@ const ART_BYTES = (ART_WIDTH * ART_HEIGHT) / 8;
 
 async function generateDailyBitmap(env) {
   const buf = new Uint8Array(ART_BYTES);
+  const setPixel = (x, y) => {
+    const ix = Math.round(x), iy = Math.round(y);
+    if (ix < 0 || ix >= ART_WIDTH || iy < 0 || iy >= ART_HEIGHT) return;
+    buf[iy * (ART_WIDTH / 8) + (ix >> 3)] |= (0x80 >> (ix & 7));
+  };
+
+  const drawLine = (x0, y0, x1, y1, thickness = 2) => {
+    const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+    for (let i = 0; i <= steps; i++) {
+      const x = x0 + ((x1 - x0) * i) / steps;
+      const y = y0 + ((y1 - y0) * i) / steps;
+      for (let t = 0; t < thickness; t++) {
+        setPixel(x, y + t);
+        setPixel(x + t, y);
+      }
+    }
+  };
+
+  const drawCircle = (cx, cy, r, thickness = 2) => {
+    const steps = Math.max(Math.round(2 * Math.PI * r), 24);
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * 2 * Math.PI;
+      for (let dr = 0; dr < thickness; dr++) {
+        setPixel(cx + (r + dr) * Math.cos(a), cy + (r + dr) * Math.sin(a));
+      }
+    }
+  };
+
+  const themes = [
+    "minimalist sunrise over mountain peaks",
+    "calm ocean horizon with a rising sun and a small sailboat",
+    "steaming morning coffee cup on a saucer",
+    "crescent moon with four tiny stars above a quiet hill",
+    "open hardcover book with gentle rays of light",
+    "three minimalist pine trees on a rolling hill"
+  ];
+  const theme = themes[Math.floor(Date.now() / 86400000) % themes.length];
+
+  if (env && env.AI) {
+    try {
+      const aiRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+        messages: [
+          {
+            role: "system",
+            content: "You are a minimalist line-art SVG generator. Output ONLY raw SVG primitive tags (<line>, <circle>, <rect>) using a 240x120 coordinate space (x: 10..230, y: 10..110). Use 6 to 14 simple geometric tags. No markdown, no prose, no <svg> wrapper."
+          },
+          {
+            role: "user",
+            content: "Draw a clean, balanced black-and-white line-art illustration of: " + theme
+          }
+        ],
+        max_tokens: 350
+      });
+
+      const raw = String(aiRes?.response || "");
+      let drewAny = false;
+
+      // Rasterize <line x1=".." y1=".." x2=".." y2=".."/>
+      for (const m of raw.matchAll(/<line[^>]*>/gi)) {
+        const tag = m[0];
+        const x1 = parseFloat((tag.match(/x1=["']([\d.-]+)/i) || [])[1]);
+        const y1 = parseFloat((tag.match(/y1=["']([\d.-]+)/i) || [])[1]);
+        const x2 = parseFloat((tag.match(/x2=["']([\d.-]+)/i) || [])[1]);
+        const y2 = parseFloat((tag.match(/y2=["']([\d.-]+)/i) || [])[1]);
+        if (!Number.isNaN(x1) && !Number.isNaN(y1) && !Number.isNaN(x2) && !Number.isNaN(y2)) {
+          drawLine(x1, y1, x2, y2, 2);
+          drewAny = true;
+        }
+      }
+
+      // Rasterize <circle cx=".." cy=".." r=".."/>
+      for (const m of raw.matchAll(/<circle[^>]*>/gi)) {
+        const tag = m[0];
+        const cx = parseFloat((tag.match(/cx=["']([\d.-]+)/i) || [])[1]);
+        const cy = parseFloat((tag.match(/cy=["']([\d.-]+)/i) || [])[1]);
+        const r  = parseFloat((tag.match(/r=["']([\d.-]+)/i) || [])[1]);
+        if (!Number.isNaN(cx) && !Number.isNaN(cy) && !Number.isNaN(r) && r > 0 && r < 100) {
+          drawCircle(cx, cy, r, 2);
+          drewAny = true;
+        }
+      }
+
+      // Rasterize <rect x=".." y=".." width=".." height=".."/>
+      for (const m of raw.matchAll(/<rect[^>]*>/gi)) {
+        const tag = m[0];
+        const x = parseFloat((tag.match(/\bx=["']([\d.-]+)/i) || [])[1]);
+        const y = parseFloat((tag.match(/\by=["']([\d.-]+)/i) || [])[1]);
+        const w = parseFloat((tag.match(/width=["']([\d.-]+)/i) || [])[1]);
+        const h = parseFloat((tag.match(/height=["']([\d.-]+)/i) || [])[1]);
+        if (!Number.isNaN(x) && !Number.isNaN(y) && !Number.isNaN(w) && !Number.isNaN(h)) {
+          drawLine(x, y, x + w, y, 2);
+          drawLine(x + w, y, x + w, y + h, 2);
+          drawLine(x + w, y + h, x, y + h, 2);
+          drawLine(x, y + h, x, y, 2);
+          drewAny = true;
+        }
+      }
+
+      if (drewAny) {
+        return buf;
+      }
+    } catch (err) {
+      console.error("Workers AI art generation failed, using fallback:", err);
+    }
+  }
+
+  // Fallback procedural sunrise
   const cx = ART_WIDTH / 2;
   const cy = ART_HEIGHT - 18;
   const radius = 36 + (new Date().getUTCDate() % 18);
-
-  const setPixel = (x, y) => {
-    if (x < 0 || x >= ART_WIDTH || y < 0 || y >= ART_HEIGHT) return;
-    const byteIdx = y * (ART_WIDTH / 8) + (x >> 3);
-    buf[byteIdx] |= (0x80 >> (x & 7));
-  };
-
-  // Horizon line
-  for (let x = 20; x < ART_WIDTH - 20; x++) {
-    setPixel(x, cy);
-    setPixel(x, cy + 1);
-  }
-  // Rising sun semicircle
+  drawLine(20, cy, ART_WIDTH - 20, cy, 2);
   for (let angle = Math.PI; angle <= 2 * Math.PI; angle += 0.01) {
-    const x = Math.round(cx + radius * Math.cos(angle));
-    const y = Math.round(cy + radius * Math.sin(angle));
-    setPixel(x, y);
-    setPixel(x, y + 1);
+    setPixel(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle));
+    setPixel(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle) + 1);
   }
   return buf;
 }
