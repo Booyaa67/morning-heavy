@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.21"
+#define CURRENT_VERSION     "2.1.22"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -318,38 +318,49 @@ void fetchShuffleWords() {
 
 uint8_t dailyArtBuf[ART_BYTES];
 bool hasDailyArt = false;
+String artDiag = "not run";
 bool inScreenSaver = false;
 unsigned long lastActivityMs = 0;
 
 void fetchDailyArt() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    artDiag = "no wifi";
+    return;
+  }
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
-  http.setTimeout(8000);
-  if (!http.begin(client, "https://sleep.morningheavy.com/api/daily-art")) return;
+  http.setTimeout(10000);
+  if (!http.begin(client, "https://sleep.morningheavy.com/api/daily-art")) {
+    artDiag = "begin fail";
+    return;
+  }
   int code = http.GET();
   int len = http.getSize();
-  if (code == 200 && (len == ART_BYTES || len == -1)) {
-    WiFiClient* stream = http.getStreamPtr();
-    memset(dailyArtBuf, 0, ART_BYTES);
-    size_t totalRead = 0;
-    unsigned long startMs = millis();
-    while (totalRead < ART_BYTES && (millis() - startMs) < 6000) {
-      int avail = stream->available();
-      if (avail > 0) {
-        size_t toRead = min((size_t)avail, (size_t)(ART_BYTES - totalRead));
-        size_t got = stream->readBytes(dailyArtBuf + totalRead, toRead);
-        totalRead += got;
-        startMs = millis();
-      } else if (!http.connected()) {
-        break;
-      } else {
-        delay(10);
-      }
-    }
-    hasDailyArt = (totalRead == ART_BYTES);
+  if (code != 200) {
+    artDiag = "http=" + String(code);
+    http.end();
+    return;
   }
+  WiFiClient* stream = http.getStreamPtr();
+  memset(dailyArtBuf, 0, ART_BYTES);
+  size_t totalRead = 0;
+  unsigned long startMs = millis();
+  while (totalRead < ART_BYTES && (millis() - startMs) < 8000) {
+    int avail = stream->available();
+    if (avail > 0) {
+      size_t toRead = min((size_t)avail, (size_t)(ART_BYTES - totalRead));
+      size_t got = stream->readBytes(dailyArtBuf + totalRead, toRead);
+      totalRead += got;
+      startMs = millis();
+    } else if (!http.connected()) {
+      break;
+    } else {
+      delay(10);
+    }
+  }
+  hasDailyArt = (totalRead == ART_BYTES);
+  artDiag = "http=" + String(code) + " len=" + String(len) + " got=" + String(totalRead);
   http.end();
 }
 
@@ -476,7 +487,7 @@ void drawScreenSaver() {
   }
   tft.setTextSize(1);
   tft.setCursor(ax, 198);
-  tft.print("v" + String(CURRENT_VERSION) + " art=" + (hasDailyArt ? "Y" : "N") + " nz=" + String(nzCount));
+  tft.print("v" + String(CURRENT_VERSION) + " " + artDiag + " nz=" + String(nzCount));
 
   tft.setTextSize(2);
   drawWordWrapped("\"" + readingText + "\"", 80, 225, 640, 32, 2);
