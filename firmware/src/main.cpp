@@ -638,11 +638,13 @@ void drawScreenSaver() {
   }
 
   tft.setTextSize(2);
-  drawWordWrapped("\"" + readingText + "\"", 80, 225, 640, 32, 2);
+  String qt = liveQuoteText.length() > 0 ? liveQuoteText : readingText;
+  drawWordWrapped("\"" + qt + "\"", 80, 240, 640, 32, 2);
 
   tft.setTextSize(1);
   tft.setCursor(80, 385);
-  tft.print("- " + readingCite);
+  String qc = liveQuoteCite.length() > 0 ? liveQuoteCite : readingCite;
+  tft.print("- " + qc);
 
   tft.update();
   inScreenSaver = true;
@@ -717,7 +719,8 @@ void renderScreen() {
     drawWordWrapped("\"" + readingText + "\"", 40, 115, 720, 32, 2);
     tft.setTextSize(2);
     tft.setCursor(40, 360);
-    tft.print("- " + readingCite);
+    String qc = liveQuoteCite.length() > 0 ? liveQuoteCite : readingCite;
+  tft.print("- " + qc);
     drawFooter("Live Reading Ready");
 
   } else if (currentMode == MODE_SET_WAKE) {
