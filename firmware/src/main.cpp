@@ -774,7 +774,7 @@ void loop() {
 
   // --- Auto-refresh KV relay only when not actively adjusting times ---
   if (currentMode != MODE_SET_WAKE && currentMode != MODE_SET_BED) {
-    if (!inScreenSaver && (nowMs - lastRefreshTime >= AUTO_REFRESH_MS) {
+    if (!inScreenSaver && (nowMs - lastRefreshTime >= AUTO_REFRESH_MS)) {
       lastRefreshTime = nowMs;
       pullScheduleFromRelay();
       renderScreen();
