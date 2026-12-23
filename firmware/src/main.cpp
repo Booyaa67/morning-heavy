@@ -63,8 +63,8 @@ const int NUM_NOUNS = sizeof(NOUNS) / sizeof(NOUNS[0]);
 int currentNounIdx = (int)(esp_random() % NUM_NOUNS);
 
 // --- Fallback Morning Reading ---
-String readingText = (liveQuoteText.length() > 0 ? liveQuoteText.c_str() : "Start your morning with quiet stillness before checking screens. Let natural light, water, and movement set your pace for the day.");
-String readingCite = (liveQuoteCite.length() > 0 ? liveQuoteCite.c_str() : "Morning Heavy - Quiet Hours");
+String readingText = "Start your morning with quiet stillness before checking screens. Let natural light, water, and movement set your pace for the day.";
+String readingCite = "Morning Heavy - Quiet Hours";
 String readingCatsJson = "[\"inspirational\",\"religion\",\"proverbs\",\"philosophy\"]";
 
 // Debounce, Long-Press & Refresh Intervals
