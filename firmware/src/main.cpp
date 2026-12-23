@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.23"
+#define CURRENT_VERSION     "2.1.24"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -480,17 +480,9 @@ void drawScreenSaver() {
     fetchDailyArt();
   }
   int ax = (800 - ART_W) / 2;
-  tft.drawRect(ax - 2, 68, ART_W + 4, ART_H + 4, TFT_BLACK);
-  int nzCount = 0;
-  for (int i = 0; i < ART_BYTES; i++) {
-    if (dailyArtBuf[i] != 0) nzCount++;
-  }
-  if (hasDailyArt && nzCount > 0) {
+  if (hasDailyArt) {
     tft.drawBitmap(ax, 70, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
   }
-  tft.setTextSize(1);
-  tft.setCursor(ax, 198);
-  tft.print("v" + String(CURRENT_VERSION) + " " + artDiag + " nz=" + String(nzCount));
 
   tft.setTextSize(2);
   drawWordWrapped("\"" + readingText + "\"", 80, 225, 640, 32, 2);
