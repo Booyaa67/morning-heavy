@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.19"
+#define CURRENT_VERSION     "2.1.20"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -323,28 +323,32 @@ unsigned long lastActivityMs = 0;
 
 void fetchDailyArt() {
   if (WiFi.status() != WL_CONNECTED) return;
-
   WiFiClientSecure client;
   client.setInsecure();
-
   HTTPClient http;
-  http.begin(client, String(WEB_APP_URL) + "/api/daily-art");
   http.setTimeout(8000);
-
+  if (!http.begin(client, String(RELAY_URL) + "/api/daily-art")) return;
   int code = http.GET();
   int len = http.getSize();
   if (code == 200 && (len == ART_BYTES || len == -1)) {
     WiFiClient* stream = http.getStreamPtr();
-    int totalRead = 0;
-    while (http.connected() && totalRead < ART_BYTES) {
+    memset(dailyArtBuf, 0, ART_BYTES);
+    size_t totalRead = 0;
+    unsigned long startMs = millis();
+    while (totalRead < ART_BYTES && (millis() - startMs) < 6000) {
       int avail = stream->available();
       if (avail > 0) {
-        totalRead += stream->readBytes(dailyArtBuf + totalRead, min(avail, ART_BYTES - totalRead));
+        size_t toRead = min((size_t)avail, (size_t)(ART_BYTES - totalRead));
+        size_t got = stream->readBytes(dailyArtBuf + totalRead, toRead);
+        totalRead += got;
+        startMs = millis();
+      } else if (!http.connected()) {
+        break;
+      } else {
+        delay(10);
       }
-      delay(1);
     }
     hasDailyArt = (totalRead == ART_BYTES);
-    Serial.printf("Fetched daily art: %d bytes\n", totalRead);
   }
   http.end();
 }
