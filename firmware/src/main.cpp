@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.10"
+#define CURRENT_VERSION     "2.1.11"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -347,6 +347,24 @@ void fetchDailyArt() {
   http.end();
 }
 
+void drawScreenSaver() {
+  tft.fillScreen(TFT_WHITE);
+  tft.setTextColor(TFT_BLACK, TFT_WHITE);
+
+  if (hasDailyArt) {
+    tft.drawBitmap((800 - ART_W) / 2, 70, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
+  }
+
+  tft.setTextSize(2);
+  drawWordWrapped("\"" + readingText + "\"", 80, 225, 640, 32, 2);
+
+  tft.setTextSize(1);
+  tft.setCursor(80, 385);
+  tft.print("— " + readingCite);
+
+  inScreenSaver = true;
+}
+
 void fetchMorningReading() {
   if (WiFi.status() != WL_CONNECTED) return;
 
@@ -637,6 +655,23 @@ void loop() {
   ArduinoOTA.handle();
 
   unsigned long nowMs = millis();
+
+  // --- Screen saver: wake on any button press, enter after 5 min idle ---
+  if (lastActivityMs == 0) lastActivityMs = nowMs;
+  bool anyBtnDown = (digitalRead(BTN_PHASE) == LOW) || (digitalRead(BTN_READING) == LOW);
+  if (anyBtnDown) {
+    lastActivityMs = nowMs;
+    if (inScreenSaver) {
+      inScreenSaver = false;
+      beepClick();
+      renderScreen();
+      delay(250);
+      return;
+    }
+  } else if (!inScreenSaver && (nowMs - lastActivityMs >= SCREENSAVER_TIMEOUT_MS)) {
+    drawScreenSaver();
+    return;
+  }
 
   // --- Green button: Short = Mode/Next/Save, Hold 2s = Force KV sync ---
   if (digitalRead(BTN_PHASE) == LOW) {
