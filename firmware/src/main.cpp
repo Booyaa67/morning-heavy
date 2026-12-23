@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.14"
+#define CURRENT_VERSION     "2.1.15"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -774,7 +774,7 @@ void loop() {
 
   // --- Auto-refresh KV relay only when not actively adjusting times ---
   if (currentMode != MODE_SET_WAKE && currentMode != MODE_SET_BED) {
-    if (nowMs - lastRefreshTime >= AUTO_REFRESH_MS) {
+    if (!inScreenSaver && (nowMs - lastRefreshTime >= AUTO_REFRESH_MS) {
       lastRefreshTime = nowMs;
       pullScheduleFromRelay();
       renderScreen();
