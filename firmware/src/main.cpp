@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.17"
+#define CURRENT_VERSION     "2.1.18"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -669,7 +669,14 @@ void loop() {
     lastActivityMs = nowMs;
     beepClick();
     drawScreenSaver();
-    delay(400);
+    // Wait until both buttons are released so releasing them does not wake or trigger Reading
+    while (digitalRead(BTN_PHASE) == LOW || digitalRead(BTN_READING) == LOW) {
+      delay(20);
+    }
+    greenPressStart = 0;
+    white2PressStart = 0;
+    lastBtnTime = millis();
+    delay(150);
     return;
   }
   bool anyBtnDown = greenDown || white2Down;
