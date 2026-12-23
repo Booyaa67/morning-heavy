@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.13"
+#define CURRENT_VERSION     "2.1.14"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -64,7 +64,7 @@ int currentNounIdx = (int)(esp_random() % NUM_NOUNS);
 
 // --- Fallback Morning Reading ---
 String readingText = "Start your morning with quiet stillness before checking screens. Let natural light, water, and movement set your pace for the day.";
-String readingCite = "Morning Heavy · Quiet Hours";
+String readingCite = "Morning Heavy - Quiet Hours";
 String readingCatsJson = "[\"inspirational\",\"religion\",\"proverbs\",\"philosophy\"]";
 
 // Debounce, Long-Press & Refresh Intervals
@@ -461,6 +461,9 @@ void drawScreenSaver() {
   tft.fillScreen(TFT_WHITE);
   tft.setTextColor(TFT_BLACK, TFT_WHITE);
 
+  if (!hasDailyArt) {
+    fetchDailyArt();
+  }
   if (hasDailyArt) {
     tft.drawBitmap((800 - ART_W) / 2, 70, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
   }
@@ -470,7 +473,7 @@ void drawScreenSaver() {
 
   tft.setTextSize(1);
   tft.setCursor(80, 385);
-  tft.print("— " + readingCite);
+  tft.print("- " + readingCite);
 
   tft.update();
   inScreenSaver = true;
@@ -545,7 +548,7 @@ void renderScreen() {
     drawWordWrapped("\"" + readingText + "\"", 40, 115, 720, 32, 2);
     tft.setTextSize(2);
     tft.setCursor(40, 360);
-    tft.print("— " + readingCite);
+    tft.print("- " + readingCite);
     drawFooter("Live Reading Ready");
 
   } else if (currentMode == MODE_SET_WAKE) {
