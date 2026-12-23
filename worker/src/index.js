@@ -1,4 +1,43 @@
+const ART_WIDTH = 240;
+const ART_HEIGHT = 120;
+const ART_BYTES = (ART_WIDTH * ART_HEIGHT) / 8;
+
+async function generateDailyBitmap(env) {
+  const buf = new Uint8Array(ART_BYTES);
+  const cx = ART_WIDTH / 2;
+  const cy = ART_HEIGHT - 18;
+  const radius = 36 + (new Date().getUTCDate() % 18);
+
+  const setPixel = (x, y) => {
+    if (x < 0 || x >= ART_WIDTH || y < 0 || y >= ART_HEIGHT) return;
+    const byteIdx = y * (ART_WIDTH / 8) + (x >> 3);
+    buf[byteIdx] |= (0x80 >> (x & 7));
+  };
+
+  // Horizon line
+  for (let x = 20; x < ART_WIDTH - 20; x++) {
+    setPixel(x, cy);
+    setPixel(x, cy + 1);
+  }
+  // Rising sun semicircle
+  for (let angle = Math.PI; angle <= 2 * Math.PI; angle += 0.01) {
+    const x = Math.round(cx + radius * Math.cos(angle));
+    const y = Math.round(cy + radius * Math.sin(angle));
+    setPixel(x, y);
+    setPixel(x, y + 1);
+  }
+  return buf;
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      const bitmap = await generateDailyBitmap(env);
+      if (env.SCHEDULES) {
+        await env.SCHEDULES.put('daily:art', bitmap.buffer, { expirationTtl: 172800 });
+      }
+    })());
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
 
@@ -205,6 +244,24 @@ export default {
     const MODEL_ID = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
     // API: Real-Time Morning Quiet-Hours Reading Generator (Zero Storage)
+    if (url.pathname === '/api/daily-art' && request.method === 'GET') {
+      let data = env.SCHEDULES ? await env.SCHEDULES.get('daily:art', { type: 'arrayBuffer' }) : null;
+      if (!data) {
+        const generated = await generateDailyBitmap(env);
+        if (env.SCHEDULES) {
+          await env.SCHEDULES.put('daily:art', generated.buffer, { expirationTtl: 172800 });
+        }
+        data = generated.buffer;
+      }
+      return new Response(data, {
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Cache-Control': 'public, max-age=3600',
+          'Access-Control-Allow-Origin': '*'
+        }
+      });
+    }
+
     if (url.pathname === '/api/morning-reading' && request.method === 'POST') {
       try {
         const body = await request.json().catch(() => ({}));

@@ -7,3 +7,6 @@ binding = "AI"
 [[kv_namespaces]]
 binding = "SCHEDULES"
 id = "e25ca0bf9f79491d8a072a6dba12560f"
+
+[triggers]
+crons = ["0 6 * * *"]
