@@ -185,11 +185,22 @@ async function generateDailyBitmap(env) {
 }
 
 
+
+function to12Hour(hhmm) {
+  if (!hhmm || !hhmm.includes(":")) return "";
+  const [hStr, mStr] = hhmm.split(":");
+  let h = parseInt(hStr, 10);
+  if (Number.isNaN(h)) return hhmm;
+  const suffix = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${mStr} ${suffix}`;
+}
+
 async function getWeatherSummary(env, request) {
   const lat = Number(request?.cf?.latitude ?? 35.58);
   const lon = Number(request?.cf?.longitude ?? -80.81);
   const city = request?.cf?.city || "";
-  const kvKey = `daily:weather:${lat.toFixed(1)}:${lon.toFixed(1)}:${new Date().toISOString().slice(0, 13)}`;
+  const kvKey = `daily:weather:v2:${lat.toFixed(1)}:${lon.toFixed(1)}:${new Date().toISOString().slice(0, 13)}`;
   if (env.KV) {
     const cached = await env.KV.get(kvKey, "json");
     if (cached) return cached;
@@ -214,8 +225,14 @@ async function getWeatherSummary(env, request) {
       cond: wmo[data.current.weather_code] || "Clear",
       high: Math.round(data.daily.temperature_2m_max[0]),
       low: Math.round(data.daily.temperature_2m_min[0]),
-      sunrise: (data.daily.sunrise[0] || "").slice(11, 16),
-      sunset: (data.daily.sunset[0] || "").slice(11, 16)
+      sunrise: to12Hour((data.daily.sunrise[0] || "").slice(11, 16)),
+      sunset: to12Hour((data.daily.sunset[0] || "").slice(11, 16)),
+      dateLabel: new Date().toLocaleDateString("en-US", {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+        timeZone: data.timezone || request?.cf?.timezone || "America/New_York"
+      })
     };
     if (env.KV) {
       await env.KV.put(kvKey, JSON.stringify(out), { expirationTtl: 3600 });
