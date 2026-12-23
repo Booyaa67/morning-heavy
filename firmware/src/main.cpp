@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.20"
+#define CURRENT_VERSION     "2.1.21"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -327,7 +327,7 @@ void fetchDailyArt() {
   client.setInsecure();
   HTTPClient http;
   http.setTimeout(8000);
-  if (!http.begin(client, String(RELAY_URL) + "/api/daily-art")) return;
+  if (!http.begin(client, "https://sleep.morningheavy.com/api/daily-art")) return;
   int code = http.GET();
   int len = http.getSize();
   if (code == 200 && (len == ART_BYTES || len == -1)) {
