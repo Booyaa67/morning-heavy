@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.16"
+#define CURRENT_VERSION     "2.1.17"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -663,7 +663,16 @@ void loop() {
 
   // --- Screen saver: wake on any button press, enter after 5 min idle ---
   if (lastActivityMs == 0) lastActivityMs = nowMs;
-  bool anyBtnDown = (digitalRead(BTN_PHASE) == LOW) || (digitalRead(BTN_READING) == LOW);
+  bool greenDown  = (digitalRead(BTN_PHASE) == LOW);
+  bool white2Down = (digitalRead(BTN_READING) == LOW);
+  if (greenDown && white2Down && !inScreenSaver) {
+    lastActivityMs = nowMs;
+    beepClick();
+    drawScreenSaver();
+    delay(400);
+    return;
+  }
+  bool anyBtnDown = greenDown || white2Down;
   if (anyBtnDown) {
     lastActivityMs = nowMs;
     if (inScreenSaver) {
