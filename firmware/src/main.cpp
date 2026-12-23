@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.11"
+#define CURRENT_VERSION     "2.1.12"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -470,6 +470,7 @@ void drawScreenSaver() {
   tft.setCursor(80, 385);
   tft.print("— " + readingCite);
 
+  tft.update();
   inScreenSaver = true;
 }
 
