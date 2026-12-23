@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.27"
+#define CURRENT_VERSION     "2.1.28"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -63,8 +63,8 @@ const int NUM_NOUNS = sizeof(NOUNS) / sizeof(NOUNS[0]);
 int currentNounIdx = (int)(esp_random() % NUM_NOUNS);
 
 // --- Fallback Morning Reading ---
-String readingText = "Start your morning with quiet stillness before checking screens. Let natural light, water, and movement set your pace for the day.";
-String readingCite = "Morning Heavy - Quiet Hours";
+String readingText = (liveQuoteText.length() > 0 ? liveQuoteText.c_str() : "Start your morning with quiet stillness before checking screens. Let natural light, water, and movement set your pace for the day.");
+String readingCite = (liveQuoteCite.length() > 0 ? liveQuoteCite.c_str() : "Morning Heavy - Quiet Hours");
 String readingCatsJson = "[\"inspirational\",\"religion\",\"proverbs\",\"philosophy\"]";
 
 // Debounce, Long-Press & Refresh Intervals
@@ -321,9 +321,93 @@ bool hasDailyArt = false;
 String artDiag = "not run";
 String weatherLine = "";
 String sunLine = "";
+int weatherTemp = -999;
+int weatherHigh = -999;
+int weatherLow = -999;
+String weatherCity = "";
+String weatherCond = "";
+String weatherSunrise = "";
+String weatherSunset = "";
+String liveQuoteText = "";
+String liveQuoteCite = "";
 bool inScreenSaver = false;
 unsigned long lastActivityMs = 0;
 
+
+void drawWeatherIcon(int cx, int cy, const String& cond) {
+  String c = cond;
+  c.toLowerCase();
+  // Base cloud helper positions
+  if (c.indexOf("thunder") >= 0 || c.indexOf("storm") >= 0) {
+    tft.fillCircle(cx - 8, cy - 2, 7, TFT_BLACK);
+    tft.fillCircle(cx + 2, cy - 6, 9, TFT_BLACK);
+    tft.fillCircle(cx + 12, cy - 2, 6, TFT_BLACK);
+    tft.fillRect(cx - 10, cy - 2, 22, 7, TFT_BLACK);
+    tft.drawLine(cx + 2, cy + 7, cx - 3, cy + 15, TFT_BLACK);
+    tft.drawLine(cx - 3, cy + 15, cx + 3, cy + 15, TFT_BLACK);
+    tft.drawLine(cx + 3, cy + 15, cx - 1, cy + 23, TFT_BLACK);
+  } else if (c.indexOf("rain") >= 0 || c.indexOf("drizzle") >= 0 || c.indexOf("shower") >= 0) {
+    tft.fillCircle(cx - 8, cy - 4, 7, TFT_BLACK);
+    tft.fillCircle(cx + 2, cy - 8, 9, TFT_BLACK);
+    tft.fillCircle(cx + 12, cy - 4, 6, TFT_BLACK);
+    tft.fillRect(cx - 10, cy - 4, 22, 7, TFT_BLACK);
+    // Rain drops
+    for (int i = -1; i <= 1; i++) {
+      int dx = cx + i * 9;
+      tft.drawLine(dx, cy + 8, dx - 3, cy + 16, TFT_BLACK);
+      tft.drawLine(dx + 1, cy + 8, dx - 2, cy + 16, TFT_BLACK);
+    }
+  } else if (c.indexOf("snow") >= 0) {
+    tft.fillCircle(cx - 8, cy - 4, 7, TFT_BLACK);
+    tft.fillCircle(cx + 2, cy - 8, 9, TFT_BLACK);
+    tft.fillCircle(cx + 12, cy - 4, 6, TFT_BLACK);
+    tft.fillRect(cx - 10, cy - 4, 22, 7, TFT_BLACK);
+    tft.fillCircle(cx - 8, cy + 11, 2, TFT_BLACK);
+    tft.fillCircle(cx + 2, cy + 15, 2, TFT_BLACK);
+    tft.fillCircle(cx + 11, cy + 10, 2, TFT_BLACK);
+  } else if (c.indexOf("fog") >= 0) {
+    for (int r = 0; r < 3; r++) {
+      int y = cy - 6 + r * 7;
+      tft.fillRoundRect(cx - 16, y, 32, 3, 1, TFT_BLACK);
+    }
+  } else if (c.indexOf("partly") >= 0 || c.indexOf("mainly") >= 0) {
+    // Sun behind cloud
+    tft.drawCircle(cx - 8, cy - 6, 8, TFT_BLACK);
+    tft.drawLine(cx - 8, cy - 18, cx - 8, cy - 15, TFT_BLACK);
+    tft.drawLine(cx - 20, cy - 6, cx - 17, cy - 6, TFT_BLACK);
+    tft.drawLine(cx - 16, cy - 14, cx - 14, cy - 12, TFT_BLACK);
+    tft.fillCircle(cx - 2, cy + 2, 7, TFT_BLACK);
+    tft.fillCircle(cx + 7, cy - 1, 9, TFT_BLACK);
+    tft.fillCircle(cx + 15, cy + 3, 6, TFT_BLACK);
+    tft.fillRect(cx - 4, cy + 2, 19, 7, TFT_BLACK);
+  } else if (c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0) {
+    tft.fillCircle(cx - 8, cy, 8, TFT_BLACK);
+    tft.fillCircle(cx + 2, cy - 5, 10, TFT_BLACK);
+    tft.fillCircle(cx + 13, cy + 1, 7, TFT_BLACK);
+    tft.fillRect(cx - 10, cy, 23, 8, TFT_BLACK);
+  } else {
+    // Clear / Sun
+    tft.drawCircle(cx, cy, 10, TFT_BLACK);
+    tft.drawCircle(cx, cy, 9, TFT_BLACK);
+    for (int a = 0; a < 8; a++) {
+      float ang = a * 0.785398;
+      int x1 = cx + (int)(cos(ang) * 14);
+      int y1 = cy + (int)(sin(ang) * 14);
+      int x2 = cx + (int)(cos(ang) * 19);
+      int y2 = cy + (int)(sin(ang) * 19);
+      tft.drawLine(x1, y1, x2, y2, TFT_BLACK);
+    }
+  }
+}
+
+void drawSunHorizonIcon(int cx, int cy) {
+  tft.drawFastHLine(cx - 14, cy + 6, 28, TFT_BLACK);
+  tft.fillCircle(cx, cy + 5, 6, TFT_BLACK);
+  tft.fillRect(cx - 8, cy + 7, 16, 6, TFT_WHITE);
+  tft.drawLine(cx, cy - 6, cx, cy - 3, TFT_BLACK);
+  tft.drawLine(cx - 9, cy - 2, cx - 7, cy, TFT_BLACK);
+  tft.drawLine(cx + 9, cy - 2, cx + 7, cy, TFT_BLACK);
+}
 
 void fetchScreenSaverMeta() {
   if (WiFi.status() != WL_CONNECTED) return;
@@ -337,15 +421,26 @@ void fetchScreenSaverMeta() {
     if (!deserializeJson(doc, http.getString())) {
       JsonObject w = doc["weather"];
       if (!w["temp"].isNull()) {
-        String cityStr = w["city"].as<String>();
-        weatherLine = (cityStr.length() > 0 ? cityStr + "  " : "")
-                    + String(w["temp"].as<int>()) + "F " + w["cond"].as<String>()
-                    + "  H:" + String(w["high"].as<int>()) + " L:" + String(w["low"].as<int>());
+        weatherTemp = w["temp"].as<int>();
+        weatherHigh = w["high"].as<int>();
+        weatherLow = w["low"].as<int>();
+        weatherCity = w["city"].as<String>();
+        weatherCond = w["cond"].as<String>();
+        weatherLine = (weatherCity.length() > 0 ? weatherCity + "  " : "")
+                    + String(weatherTemp) + "F " + weatherCond
+                    + "  H:" + String(weatherHigh) + " L:" + String(weatherLow);
       }
-      String sr = w["sunrise"].as<String>();
-      String ss = w["sunset"].as<String>();
-      if (sr.length() > 0 && ss.length() > 0) {
-        sunLine = "Sun " + sr + " - " + ss;
+      weatherSunrise = w["sunrise"].as<String>();
+      weatherSunset = w["sunset"].as<String>();
+      if (weatherSunrise.length() > 0 && weatherSunset.length() > 0) {
+        sunLine = weatherSunrise + " - " + weatherSunset;
+      }
+      JsonObject q = doc["quote"];
+      if (!q.isNull()) {
+        String qt = q["text"].as<String>();
+        String qc = q["cite"].as<String>();
+        if (qt.length() > 0) liveQuoteText = qt;
+        if (qc.length() > 0) liveQuoteCite = qc;
       }
     }
   }
@@ -510,22 +605,36 @@ void drawScreenSaver() {
     fetchDailyArt();
     fetchScreenSaverMeta();
   }
-  // Minimal top info bar
-  tft.setTextSize(1);
+  // Prominent weather header with iconography
   tft.setTextColor(TFT_BLACK, TFT_WHITE);
-  if (weatherLine.length() > 0) {
-    tft.setCursor(40, 26);
-    tft.print(weatherLine);
+  if (weatherTemp != -999) {
+    drawWeatherIcon(64, 44, weatherCond);
+    tft.setTextSize(4);
+    tft.setCursor(102, 26);
+    tft.printf("%dF", weatherTemp);
+
+    tft.setTextSize(2);
+    tft.setCursor(205, 24);
+    tft.print(weatherCond);
+
+    tft.setTextSize(1);
+    tft.setCursor(205, 48);
+    if (weatherCity.length() > 0) {
+      tft.print(weatherCity + "  |  ");
+    }
+    tft.printf("H:%dF  L:%dF", weatherHigh, weatherLow);
   }
   if (sunLine.length() > 0) {
-    tft.setCursor(590, 26);
+    drawSunHorizonIcon(586, 40);
+    tft.setTextSize(2);
+    tft.setCursor(612, 34);
     tft.print(sunLine);
   }
-  tft.drawFastHLine(40, 44, 720, TFT_BLACK);
+  tft.drawFastHLine(40, 76, 720, TFT_BLACK);
 
   int ax = (800 - ART_W) / 2;
   if (hasDailyArt) {
-    tft.drawBitmap(ax, 70, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
+    tft.drawBitmap(ax, 92, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
   }
 
   tft.setTextSize(2);
