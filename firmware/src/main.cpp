@@ -347,23 +347,6 @@ void fetchDailyArt() {
   http.end();
 }
 
-void drawScreenSaver() {
-  tft.fillScreen(TFT_WHITE);
-  tft.setTextColor(TFT_BLACK, TFT_WHITE);
-
-  if (hasDailyArt) {
-    tft.drawBitmap((800 - ART_W) / 2, 70, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
-  }
-
-  tft.setTextSize(2);
-  drawWordWrapped("\"" + readingText + "\"", 80, 225, 640, 32, 2);
-
-  tft.setTextSize(1);
-  tft.setCursor(80, 385);
-  tft.print("— " + readingCite);
-
-  inScreenSaver = true;
-}
 
 void fetchMorningReading() {
   if (WiFi.status() != WL_CONNECTED) return;
@@ -469,6 +452,25 @@ void drawRow(int y, const char* title, const char* sub, const String& timeStr) {
   tft.setCursor(650, y + 4);
   tft.print(timeStr);
   tft.drawLine(30, y + 36, 770, y + 36, TFT_BLACK);
+}
+
+
+void drawScreenSaver() {
+  tft.fillScreen(TFT_WHITE);
+  tft.setTextColor(TFT_BLACK, TFT_WHITE);
+
+  if (hasDailyArt) {
+    tft.drawBitmap((800 - ART_W) / 2, 70, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
+  }
+
+  tft.setTextSize(2);
+  drawWordWrapped("\"" + readingText + "\"", 80, 225, 640, 32, 2);
+
+  tft.setTextSize(1);
+  tft.setCursor(80, 385);
+  tft.print("— " + readingCite);
+
+  inScreenSaver = true;
 }
 
 void renderScreen() {
