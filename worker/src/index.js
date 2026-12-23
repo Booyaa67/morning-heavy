@@ -44,7 +44,7 @@ async function generateDailyBitmap(env) {
 
   if (env && env.AI) {
     try {
-      const aiRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+      const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
         messages: [
           {
             role: "system",
@@ -344,7 +344,7 @@ export default {
         });
       }
       try {
-        const aiRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+        const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
           messages: [
             {
               role: "system",
