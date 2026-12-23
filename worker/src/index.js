@@ -2,6 +2,50 @@ const ART_WIDTH = 240;
 const ART_HEIGHT = 120;
 const ART_BYTES = (ART_WIDTH * ART_HEIGHT) / 8;
 
+
+async function getDailyQuoteAndArtPrompt(env, forceRefresh = false) {
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const kvKey = "daily:quote:" + todayKey;
+
+  if (!forceRefresh && env.KV) {
+    const cached = await env.KV.get(kvKey, "json");
+    if (cached && cached.text && cached.artPrompt) return cached;
+  }
+
+  const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+    messages: [
+      {
+        role: "system",
+        content: "Return ONLY valid JSON with three string keys: \"text\" (a fresh, concise morning reflection or timeless wisdom quote under 160 characters), \"cite\" (author or short source, ASCII only), and \"artPrompt\" (a concrete 4-to-7 word visual scene that symbolizes the quote, e.g. \"calm stream winding between pine hills\"). No markdown, no extra text."
+      },
+      {
+        role: "user",
+        content: "Create a unique morning reflection and matching minimalist visual scene for " + todayKey + "."
+      }
+    ],
+    max_tokens: 180
+  });
+
+  let parsed = null;
+  try {
+    const raw = (aiRes?.response || "").trim().replace(/^```json\s*/i, "").replace(/```$/, "");
+    parsed = JSON.parse(raw);
+  } catch (_) {}
+
+  if (!parsed || !parsed.text || !parsed.artPrompt) {
+    parsed = {
+      text: "Begin slowly; clarity arrives when the mind stops rushing ahead of the morning.",
+      cite: "Morning Heavy - Daily Reflection",
+      artPrompt: "calm river with rising sun over rolling hills"
+    };
+  }
+
+  if (env.KV) {
+    await env.KV.put(kvKey, JSON.stringify(parsed), { expirationTtl: 86400 * 2 });
+  }
+  return parsed;
+}
+
 async function generateDailyBitmap(env) {
   const buf = new Uint8Array(ART_BYTES);
   const setPixel = (x, y) => {
@@ -40,7 +84,8 @@ async function generateDailyBitmap(env) {
     "open hardcover book with gentle rays of light",
     "three minimalist pine trees on a rolling hill"
   ];
-  const theme = themes[Math.floor(Date.now() / 86400000) % themes.length];
+  const dailyPair = await getDailyQuoteAndArtPrompt(env, false);
+  const theme = dailyPair.artPrompt;
 
   if (env && env.AI) {
     try {
