@@ -48,7 +48,7 @@ async function generateDailyBitmap(env) {
         messages: [
           {
             role: "system",
-            content: "You are a minimalist line-art SVG generator. Output ONLY raw SVG primitive tags (<line>, <circle>, <rect>) using a 240x120 coordinate space (x: 10..230, y: 10..110). Use 6 to 14 simple geometric tags. No markdown, no prose, no <svg> wrapper."
+            content: "You are a crisp black-and-white woodcut/line-art SVG illustrator. Output ONLY raw SVG tags (<line>, <circle>, <rect>, <polyline>, <polygon>) inside a 240x120 viewBox (x: 10..230, y: 10..110). Use 18 to 30 detailed tags to create a recognizable, artistic scene with layered contours, shading lines, and balance. No markdown, no prose, no <svg> wrapper."
           },
           {
             role: "user",
@@ -99,6 +99,23 @@ async function generateDailyBitmap(env) {
           drawLine(x + w, y + h, x, y + h, 2);
           drawLine(x, y + h, x, y, 2);
           drewAny = true;
+        }
+      }
+
+      // Rasterize <polyline points="x1,y1 x2,y2 ..."/> and <polygon .../>
+      for (const m of raw.matchAll(/<(polyline|polygon)[^>]*>/gi)) {
+        const tag = m[0];
+        const isPoly = m[1].toLowerCase() === "polygon";
+        const ptsMatch = tag.match(/points=["']([^"']+)["']/i);
+        if (ptsMatch) {
+          const coords = ptsMatch[1].trim().split(/[\s,]+/).map(parseFloat).filter(n => !Number.isNaN(n));
+          for (let i = 0; i + 3 < coords.length; i += 2) {
+            drawLine(coords[i], coords[i + 1], coords[i + 2], coords[i + 3], 2);
+            drewAny = true;
+          }
+          if (isPoly && coords.length >= 4) {
+            drawLine(coords[coords.length - 2], coords[coords.length - 1], coords[0], coords[1], 2);
+          }
         }
       }
 
