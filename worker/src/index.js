@@ -184,6 +184,48 @@ async function generateDailyBitmap(env) {
   return buf;
 }
 
+
+async function getWeatherSummary(env, request) {
+  const lat = Number(request?.cf?.latitude ?? 35.58);
+  const lon = Number(request?.cf?.longitude ?? -80.81);
+  const city = request?.cf?.city || "";
+  const kvKey = `daily:weather:${lat.toFixed(1)}:${lon.toFixed(1)}:${new Date().toISOString().slice(0, 13)}`;
+  if (env.KV) {
+    const cached = await env.KV.get(kvKey, "json");
+    if (cached) return cached;
+  }
+
+  const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&temperature_unit=fahrenheit&timezone=auto&forecast_days=1`;
+
+  const wmo = {
+    0: "Clear", 1: "Mainly Clear", 2: "Partly Cloudy", 3: "Overcast",
+    45: "Fog", 48: "Fog", 51: "Drizzle", 53: "Drizzle", 55: "Drizzle",
+    61: "Light Rain", 63: "Rain", 65: "Heavy Rain",
+    71: "Light Snow", 73: "Snow", 75: "Heavy Snow",
+    80: "Showers", 81: "Showers", 82: "Heavy Showers", 95: "Thunderstorm"
+  };
+
+  try {
+    const res = await fetch(apiUrl);
+    const data = await res.json();
+    const out = {
+      city,
+      temp: Math.round(data.current.temperature_2m),
+      cond: wmo[data.current.weather_code] || "Clear",
+      high: Math.round(data.daily.temperature_2m_max[0]),
+      low: Math.round(data.daily.temperature_2m_min[0]),
+      sunrise: (data.daily.sunrise[0] || "").slice(11, 16),
+      sunset: (data.daily.sunset[0] || "").slice(11, 16)
+    };
+    if (env.KV) {
+      await env.KV.put(kvKey, JSON.stringify(out), { expirationTtl: 3600 });
+    }
+    return out;
+  } catch (_) {
+    return { city: "", temp: null, cond: "", high: null, low: null, sunrise: "", sunset: "" };
+  }
+}
+
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
@@ -427,6 +469,16 @@ export default {
           headers: { "Content-Type": "application/json" }
         });
       }
+    }
+
+    if (url.pathname === '/api/screensaver-meta' && request.method === 'GET') {
+      const weather = await getWeatherSummary(env, request);
+      const quote = typeof getDailyQuoteAndArtPrompt === "function"
+        ? await getDailyQuoteAndArtPrompt(env, false)
+        : null;
+      return new Response(JSON.stringify({ weather, quote }), {
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+      });
     }
 
     if (url.pathname === '/api/daily-art' && request.method === 'GET') {
