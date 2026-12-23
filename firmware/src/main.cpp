@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.26"
+#define CURRENT_VERSION     "2.1.27"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -319,8 +319,38 @@ void fetchShuffleWords() {
 uint8_t dailyArtBuf[ART_BYTES];
 bool hasDailyArt = false;
 String artDiag = "not run";
+String weatherLine = "";
+String sunLine = "";
 bool inScreenSaver = false;
 unsigned long lastActivityMs = 0;
+
+
+void fetchScreenSaverMeta() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(8000);
+  if (!http.begin(client, "https://sleep.morningheavy.com/api/screensaver-meta?t=" + String(millis()))) return;
+  if (http.GET() == 200) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getString())) {
+      JsonObject w = doc["weather"];
+      if (!w["temp"].isNull()) {
+        String cityStr = w["city"].as<String>();
+        weatherLine = (cityStr.length() > 0 ? cityStr + "  " : "")
+                    + String(w["temp"].as<int>()) + "F " + w["cond"].as<String>()
+                    + "  H:" + String(w["high"].as<int>()) + " L:" + String(w["low"].as<int>());
+      }
+      String sr = w["sunrise"].as<String>();
+      String ss = w["sunset"].as<String>();
+      if (sr.length() > 0 && ss.length() > 0) {
+        sunLine = "Sun " + sr + " - " + ss;
+      }
+    }
+  }
+  http.end();
+}
 
 void fetchDailyArt() {
   if (WiFi.status() != WL_CONNECTED) {
@@ -478,7 +508,21 @@ void drawScreenSaver() {
 
   if (artDiag == "not run") {
     fetchDailyArt();
+    fetchScreenSaverMeta();
   }
+  // Minimal top info bar
+  tft.setTextSize(1);
+  tft.setTextColor(TFT_BLACK, TFT_WHITE);
+  if (weatherLine.length() > 0) {
+    tft.setCursor(40, 26);
+    tft.print(weatherLine);
+  }
+  if (sunLine.length() > 0) {
+    tft.setCursor(590, 26);
+    tft.print(sunLine);
+  }
+  tft.drawFastHLine(40, 44, 720, TFT_BLACK);
+
   int ax = (800 - ART_W) / 2;
   if (hasDailyArt) {
     tft.drawBitmap(ax, 70, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
