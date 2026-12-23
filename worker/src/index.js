@@ -338,7 +338,8 @@ export default {
 
     // API: Real-Time Morning Quiet-Hours Reading Generator (Zero Storage)
     if (url.pathname === '/api/daily-art' && request.method === 'GET') {
-      let data = env.SCHEDULES ? await env.SCHEDULES.get('daily:art', { type: 'arrayBuffer' }) : null;
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      let data = (!forceRefresh && env.SCHEDULES) ? await env.SCHEDULES.get('daily:art', { type: 'arrayBuffer' }) : null;
       if (!data) {
         const generated = await generateDailyBitmap(env);
         if (env.SCHEDULES) {
