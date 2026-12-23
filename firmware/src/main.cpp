@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.22"
+#define CURRENT_VERSION     "2.1.23"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -476,6 +476,9 @@ void drawScreenSaver() {
   tft.fillScreen(TFT_WHITE);
   tft.setTextColor(TFT_BLACK, TFT_WHITE);
 
+  if (artDiag == "not run") {
+    fetchDailyArt();
+  }
   int ax = (800 - ART_W) / 2;
   tft.drawRect(ax - 2, 68, ART_W + 4, ART_H + 4, TFT_BLACK);
   int nzCount = 0;
