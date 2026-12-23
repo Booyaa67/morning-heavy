@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.12"
+#define CURRENT_VERSION     "2.1.13"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -331,7 +331,9 @@ void fetchDailyArt() {
   http.begin(client, String(WEB_APP_URL) + "/api/daily-art");
   http.setTimeout(8000);
 
-  if (http.GET() == 200 && http.getSize() == ART_BYTES) {
+  int code = http.GET();
+  int len = http.getSize();
+  if (code == 200 && (len == ART_BYTES || len == -1)) {
     WiFiClient* stream = http.getStreamPtr();
     int totalRead = 0;
     while (http.connected() && totalRead < ART_BYTES) {
