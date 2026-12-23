@@ -54,6 +54,12 @@ async function generateDailyBitmap(env) {
     buf[iy * (ART_WIDTH / 8) + (ix >> 3)] |= (0x80 >> (ix & 7));
   };
 
+  const clearPixel = (x, y) => {
+    const ix = Math.round(x), iy = Math.round(y);
+    if (ix < 0 || ix >= ART_WIDTH || iy < 0 || iy >= ART_HEIGHT) return;
+    buf[iy * (ART_WIDTH / 8) + (ix >> 3)] &= ~(0x80 >> (ix & 7));
+  };
+
   const drawLine = (x0, y0, x1, y1, thickness = 2) => {
     const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
     for (let i = 0; i <= steps; i++) {
@@ -66,121 +72,167 @@ async function generateDailyBitmap(env) {
     }
   };
 
-  const drawCircle = (cx, cy, r, thickness = 2) => {
-    const steps = Math.max(Math.round(2 * Math.PI * r), 24);
+  const drawCircle = (cx, cy, r, thickness = 2, startA = 0, endA = 2 * Math.PI) => {
+    const steps = Math.max(Math.round(2 * Math.PI * r), 48);
     for (let i = 0; i <= steps; i++) {
-      const a = (i / steps) * 2 * Math.PI;
+      const a = startA + ((endA - startA) * i) / steps;
       for (let dr = 0; dr < thickness; dr++) {
         setPixel(cx + (r + dr) * Math.cos(a), cy + (r + dr) * Math.sin(a));
       }
     }
   };
 
-  const themes = [
-    "minimalist sunrise over mountain peaks",
-    "calm ocean horizon with a rising sun and a small sailboat",
-    "steaming morning coffee cup on a saucer",
-    "crescent moon with four tiny stars above a quiet hill",
-    "open hardcover book with gentle rays of light",
-    "three minimalist pine trees on a rolling hill"
-  ];
-  const dailyPair = await getDailyQuoteAndArtPrompt(env, false);
-  const theme = dailyPair.artPrompt;
-
-  if (env && env.AI) {
-    try {
-      const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
-        messages: [
-          {
-            role: "system",
-            content: "You are a crisp black-and-white woodcut/line-art SVG illustrator. Output ONLY raw SVG tags (<line>, <circle>, <rect>, <polyline>, <polygon>) inside a 240x120 viewBox (x: 10..230, y: 10..110). Use 18 to 30 detailed tags to create a recognizable, artistic scene with layered contours, shading lines, and balance. No markdown, no prose, no <svg> wrapper."
-          },
-          {
-            role: "user",
-            content: "Draw a clean, balanced black-and-white line-art illustration of: " + theme
-          }
-        ],
-        max_tokens: 350
-      });
-
-      const raw = String(aiRes?.response || "");
-      let drewAny = false;
-
-      // Rasterize <line x1=".." y1=".." x2=".." y2=".."/>
-      for (const m of raw.matchAll(/<line[^>]*>/gi)) {
-        const tag = m[0];
-        const x1 = parseFloat((tag.match(/x1=["']([\d.-]+)/i) || [])[1]);
-        const y1 = parseFloat((tag.match(/y1=["']([\d.-]+)/i) || [])[1]);
-        const x2 = parseFloat((tag.match(/x2=["']([\d.-]+)/i) || [])[1]);
-        const y2 = parseFloat((tag.match(/y2=["']([\d.-]+)/i) || [])[1]);
-        if (!Number.isNaN(x1) && !Number.isNaN(y1) && !Number.isNaN(x2) && !Number.isNaN(y2)) {
-          drawLine(x1, y1, x2, y2, 2);
-          drewAny = true;
-        }
+  const drawCurve = (fn, xStart, xEnd, thickness = 2) => {
+    for (let x = xStart; x <= xEnd; x += 0.5) {
+      const y = fn(x);
+      for (let t = 0; t < thickness; t++) {
+        setPixel(x, y + t);
       }
-
-      // Rasterize <circle cx=".." cy=".." r=".."/>
-      for (const m of raw.matchAll(/<circle[^>]*>/gi)) {
-        const tag = m[0];
-        const cx = parseFloat((tag.match(/cx=["']([\d.-]+)/i) || [])[1]);
-        const cy = parseFloat((tag.match(/cy=["']([\d.-]+)/i) || [])[1]);
-        const r  = parseFloat((tag.match(/r=["']([\d.-]+)/i) || [])[1]);
-        if (!Number.isNaN(cx) && !Number.isNaN(cy) && !Number.isNaN(r) && r > 0 && r < 100) {
-          drawCircle(cx, cy, r, 2);
-          drewAny = true;
-        }
-      }
-
-      // Rasterize <rect x=".." y=".." width=".." height=".."/>
-      for (const m of raw.matchAll(/<rect[^>]*>/gi)) {
-        const tag = m[0];
-        const x = parseFloat((tag.match(/\bx=["']([\d.-]+)/i) || [])[1]);
-        const y = parseFloat((tag.match(/\by=["']([\d.-]+)/i) || [])[1]);
-        const w = parseFloat((tag.match(/width=["']([\d.-]+)/i) || [])[1]);
-        const h = parseFloat((tag.match(/height=["']([\d.-]+)/i) || [])[1]);
-        if (!Number.isNaN(x) && !Number.isNaN(y) && !Number.isNaN(w) && !Number.isNaN(h)) {
-          drawLine(x, y, x + w, y, 2);
-          drawLine(x + w, y, x + w, y + h, 2);
-          drawLine(x + w, y + h, x, y + h, 2);
-          drawLine(x, y + h, x, y, 2);
-          drewAny = true;
-        }
-      }
-
-      // Rasterize <polyline points="x1,y1 x2,y2 ..."/> and <polygon .../>
-      for (const m of raw.matchAll(/<(polyline|polygon)[^>]*>/gi)) {
-        const tag = m[0];
-        const isPoly = m[1].toLowerCase() === "polygon";
-        const ptsMatch = tag.match(/points=["']([^"']+)["']/i);
-        if (ptsMatch) {
-          const coords = ptsMatch[1].trim().split(/[\s,]+/).map(parseFloat).filter(n => !Number.isNaN(n));
-          for (let i = 0; i + 3 < coords.length; i += 2) {
-            drawLine(coords[i], coords[i + 1], coords[i + 2], coords[i + 3], 2);
-            drewAny = true;
-          }
-          if (isPoly && coords.length >= 4) {
-            drawLine(coords[coords.length - 2], coords[coords.length - 1], coords[0], coords[1], 2);
-          }
-        }
-      }
-
-      if (drewAny) {
-        return buf;
-      }
-    } catch (err) {
-      console.error("Workers AI art generation failed, using fallback:", err);
     }
+  };
+
+  const drawBird = (x, y, s = 5) => {
+    drawLine(x - s, y, x - s * 0.3, y - s * 0.5, 1);
+    drawLine(x - s * 0.3, y - s * 0.5, x, y, 1);
+    drawLine(x, y, x + s * 0.3, y - s * 0.5, 1);
+    drawLine(x + s * 0.3, y - s * 0.5, x + s, y, 1);
+  };
+
+  const drawStar = (cx, cy, r = 4) => {
+    drawLine(cx - r, cy, cx + r, cy, 1);
+    drawLine(cx, cy - r, cx, cy + r, 1);
+    drawLine(cx - r * 0.5, cy - r * 0.5, cx + r * 0.5, cy + r * 0.5, 1);
+    drawLine(cx - r * 0.5, cy + r * 0.5, cx + r * 0.5, cy - r * 0.5, 1);
+  };
+
+  const drawPine = (cx, baseY, h) => {
+    drawLine(cx, baseY - h, cx, baseY, 2);
+    const tiers = 4;
+    for (let i = 0; i < tiers; i++) {
+      const ty = baseY - h + (i * h) / (tiers + 0.6);
+      const tw = 8 + i * 6;
+      const th = h / tiers + 4;
+      drawLine(cx, ty, cx - tw, ty + th, 2);
+      drawLine(cx, ty, cx + tw, ty + th, 2);
+      drawLine(cx - tw, ty + th, cx + tw, ty + th, 1);
+    }
+  };
+
+  const dailyPair = typeof getDailyQuoteAndArtPrompt === "function"
+    ? await getDailyQuoteAndArtPrompt(env, false)
+    : { artPrompt: "calm river with rising sun over rolling hills" };
+  const prompt = String(dailyPair?.artPrompt || "").toLowerCase();
+
+  let scene = "river";
+  if (prompt.includes("sail") || prompt.includes("ocean") || prompt.includes("sea")) scene = "sailboat";
+  else if (prompt.includes("coffee") || prompt.includes("cup") || prompt.includes("tea")) scene = "coffee";
+  else if (prompt.includes("moon") || prompt.includes("star") || prompt.includes("night")) scene = "moon";
+  else if (prompt.includes("pine") || prompt.includes("tree") || prompt.includes("forest")) scene = "pines";
+  else if (prompt.includes("mountain") || prompt.includes("peak")) scene = "mountains";
+  else if (prompt.includes("river") || prompt.includes("hill")) scene = "river";
+  else {
+    const dayIdx = Math.floor(Date.now() / 86400000) % 6;
+    scene = ["river", "mountains", "sailboat", "pines", "coffee", "moon"][dayIdx];
   }
 
-  // Fallback procedural sunrise
-  const cx = ART_WIDTH / 2;
-  const cy = ART_HEIGHT - 18;
-  const radius = 36 + (new Date().getUTCDate() % 18);
-  drawLine(20, cy, ART_WIDTH - 20, cy, 2);
-  for (let angle = Math.PI; angle <= 2 * Math.PI; angle += 0.01) {
-    setPixel(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle));
-    setPixel(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle) + 1);
+  if (scene === "river") {
+    // Rising sun behind hills
+    const sx = 120, sy = 56, sr = 22;
+    drawCircle(sx, sy, sr, 2, Math.PI, 2 * Math.PI);
+    for (let a = -0.9; a <= 0.9; a += 0.3) {
+      const ang = -Math.PI / 2 + a * 1.4;
+      drawLine(sx + (sr + 6) * Math.cos(ang), sy + (sr + 6) * Math.sin(ang),
+               sx + (sr + 14) * Math.cos(ang), sy + (sr + 14) * Math.sin(ang), 1);
+    }
+    drawBird(62, 26, 6);
+    drawBird(78, 34, 4);
+    drawBird(178, 28, 5);
+
+    // Distant rolling hills
+    drawCurve((x) => 60 + Math.sin(x * 0.032) * 11 - Math.cos(x * 0.015) * 6, 16, 224, 2);
+    // Closer left and right banks
+    drawCurve((x) => 76 + (x - 16) * 0.25 + Math.sin(x * 0.06) * 4, 16, 108, 2);
+    drawCurve((x) => 76 + (224 - x) * 0.25 + Math.sin(x * 0.06) * 4, 132, 224, 2);
+
+    // Winding calm river edges
+    drawCurve((y) => 112 - (y - 68) * 0.72 + Math.sin(y * 0.14) * 5, 68, 112, 1);
+    drawCurve((y) => 128 + (y - 68) * 0.72 + Math.sin(y * 0.14) * 5, 68, 112, 1);
+    // Gentle river ripples
+    for (const [ry, x1, x2] of [[78, 108, 132], [86, 98, 124], [95, 112, 146], [104, 86, 130], [108, 138, 162]]) {
+      drawLine(x1, ry, x2, ry, 1);
+    }
+    // Crisp horizon base
+    drawLine(16, 112, 224, 112, 1);
+  } else if (scene === "mountains") {
+    drawCircle(120, 58, 20, 2, Math.PI, 2 * Math.PI);
+    drawBird(68, 28, 5);
+    drawBird(172, 34, 4);
+    // Peaks
+    drawLine(20, 96, 78, 42, 2);
+    drawLine(78, 42, 128, 96, 2);
+    drawLine(98, 96, 152, 34, 2);
+    drawLine(152, 34, 220, 96, 2);
+    // Ridge shading lines
+    drawLine(78, 42, 66, 62, 1);
+    drawLine(152, 34, 136, 58, 1);
+    drawLine(152, 34, 168, 60, 1);
+    drawLine(16, 96, 224, 96, 2);
+    drawLine(40, 104, 200, 104, 1);
+  } else if (scene === "sailboat") {
+    drawCircle(156, 62, 18, 2, Math.PI, 2 * Math.PI);
+    drawLine(16, 76, 224, 76, 2);
+    // Hull & sails
+    drawLine(72, 74, 118, 74, 2);
+    drawLine(76, 82, 114, 82, 2);
+    drawLine(72, 74, 76, 82, 2);
+    drawLine(118, 74, 114, 82, 2);
+    drawLine(95, 74, 95, 24, 2);
+    drawLine(95, 26, 72, 68, 2);
+    drawLine(72, 68, 95, 68, 1);
+    drawLine(95, 34, 116, 68, 2);
+    drawLine(95, 68, 116, 68, 1);
+    // Ocean wave dashes
+    for (const [wy, x1, x2] of [[88, 30, 82], [88, 138, 198], [97, 56, 128], [97, 158, 210], [105, 80, 160]]) {
+      drawLine(x1, wy, x2, wy, 1);
+    }
+  } else if (scene === "pines") {
+    drawCircle(180, 36, 14, 2);
+    drawCurve((x) => 94 + Math.sin(x * 0.025) * 9, 16, 224, 2);
+    drawPine(74, 92, 54);
+    drawPine(120, 88, 66);
+    drawPine(162, 92, 46);
+    drawLine(16, 108, 224, 108, 1);
+  } else if (scene === "coffee") {
+    // Saucer
+    drawLine(72, 96, 168, 96, 2);
+    drawLine(86, 103, 154, 103, 2);
+    // Cup
+    drawLine(88, 52, 152, 52, 2);
+    drawLine(88, 52, 96, 94, 2);
+    drawLine(152, 52, 144, 94, 2);
+    drawLine(96, 94, 144, 94, 2);
+    // Handle
+    drawCircle(150, 72, 12, 2, -Math.PI / 2, Math.PI / 2);
+    // Steam curls
+    for (const sx of [106, 120, 134]) {
+      drawCurve((y) => sx + Math.sin(y * 0.25) * 4, 22, 44, 1);
+    }
+  } else {
+    // Crescent moon & stars over hill
+    drawCircle(148, 42, 16, 2);
+    for (let x = 136; x <= 172; x++) {
+      for (let y = 24; y <= 60; y++) {
+        if ((x - 156) ** 2 + (y - 38) ** 2 <= 15 ** 2) clearPixel(x, y);
+      }
+    }
+    drawStar(58, 30, 5);
+    drawStar(92, 48, 4);
+    drawStar(188, 56, 4);
+    drawStar(72, 66, 3);
+    drawCurve((x) => 86 + Math.sin(x * 0.025) * 14, 16, 224, 2);
+    drawLine(16, 108, 224, 108, 1);
   }
+
   return buf;
 }
 
@@ -248,7 +300,7 @@ export default {
     ctx.waitUntil((async () => {
       const bitmap = await generateDailyBitmap(env);
       if (env.SCHEDULES) {
-        await env.SCHEDULES.put('daily:art', bitmap.buffer, { expirationTtl: 172800 });
+        await env.SCHEDULES.put('daily:art:v2', bitmap.buffer, { expirationTtl: 172800 });
       }
     })());
   },
@@ -500,11 +552,11 @@ export default {
 
     if (url.pathname === '/api/daily-art' && request.method === 'GET') {
       const forceRefresh = url.searchParams.get('refresh') === '1';
-      let data = (!forceRefresh && env.SCHEDULES) ? await env.SCHEDULES.get('daily:art', { type: 'arrayBuffer' }) : null;
+      let data = (!forceRefresh && env.SCHEDULES) ? await env.SCHEDULES.get('daily:art:v2', { type: 'arrayBuffer' }) : null;
       if (!data) {
         const generated = await generateDailyBitmap(env);
         if (env.SCHEDULES) {
-          await env.SCHEDULES.put('daily:art', generated.buffer, { expirationTtl: 172800 });
+          await env.SCHEDULES.put('daily:art:v2', generated.buffer, { expirationTtl: 172800 });
         }
         data = generated.buffer;
       }
