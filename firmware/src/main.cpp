@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.28"
+#define CURRENT_VERSION     "2.1.29"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -328,6 +328,7 @@ String weatherCity = "";
 String weatherCond = "";
 String weatherSunrise = "";
 String weatherSunset = "";
+String weatherDate = "";
 String liveQuoteText = "";
 String liveQuoteCite = "";
 bool inScreenSaver = false;
@@ -432,6 +433,7 @@ void fetchScreenSaverMeta() {
       }
       weatherSunrise = w["sunrise"].as<String>();
       weatherSunset = w["sunset"].as<String>();
+      weatherDate = w["dateLabel"].as<String>();
       if (weatherSunrise.length() > 0 && weatherSunset.length() > 0) {
         sunLine = weatherSunrise + " - " + weatherSunset;
       }
@@ -624,17 +626,24 @@ void drawScreenSaver() {
     }
     tft.printf("H:%dF  L:%dF", weatherHigh, weatherLow);
   }
-  if (sunLine.length() > 0) {
-    drawSunHorizonIcon(586, 40);
+  if (weatherDate.length() > 0) {
     tft.setTextSize(2);
-    tft.setCursor(612, 34);
+    tft.setCursor(520, 22);
+    tft.print(weatherDate);
+  }
+  if (sunLine.length() > 0) {
+    drawSunHorizonIcon(536, 52);
+    tft.setTextSize(1);
+    tft.setCursor(560, 50);
     tft.print(sunLine);
   }
   tft.drawFastHLine(40, 76, 720, TFT_BLACK);
 
   int ax = (800 - ART_W) / 2;
   if (hasDailyArt) {
-    tft.drawBitmap(ax, 92, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
+    int artY = 98;
+    tft.drawBitmap(ax, artY, dailyArtBuf, ART_W, ART_H, TFT_BLACK);
+    tft.drawFastHLine(ax - 24, artY + ART_H + 14, ART_W + 48, TFT_BLACK);
   }
 
   tft.setTextSize(2);
