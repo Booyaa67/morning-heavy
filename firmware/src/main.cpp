@@ -294,10 +294,7 @@ void fetchShuffleWords() {
   http.begin(client, endpoint);
   http.setTimeout(8000);
 
-  int httpCode = http.GET();
-  if (httpCode != 200) { metaDiag = "http " + String(httpCode); }
-  if (httpCode == 200) {
-    metaDiag = "ok";
+  if (http.GET() == 200) {
     String payload = http.getString();
     StaticJsonDocument<2048> doc;
     if (!deserializeJson(doc, payload)) {
@@ -425,7 +422,10 @@ void fetchScreenSaverMeta() {
   HTTPClient http;
   http.setTimeout(8000);
   if (!http.begin(client, "https://sleep.morningheavy.com/api/screensaver-meta?t=" + String(millis()))) return;
-  if (http.GET() == 200) {
+  int httpCode = http.GET();
+  if (httpCode != 200) { metaDiag = "http " + String(httpCode); }
+  if (httpCode == 200) {
+    metaDiag = "ok";
     JsonDocument doc;
     if (!deserializeJson(doc, http.getString())) {
       JsonObject w = doc["weather"];
