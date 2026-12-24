@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.35"
+#define CURRENT_VERSION     "2.1.36"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -859,7 +859,7 @@ void renderScreen() {
       tft.setCursor(672, 387);
       tft.print(String(pct) + "%");
       String fStatus = "Page " + String(botmPage + 1) + " of " + String(botmTotalPages);
-      drawFooter(fStatus.c_str(), "W1: Next  |  W2: Prev (Hold: Set Time)  |  Green: Back");
+      drawFooter(fStatus.c_str(), "W1: Prev  |  W2: Next (Hold: Set Time)  |  Green: Back");
     } else {
       drawHeader("Morning Quiet-Hours Reading (Screen-Free)");
       drawWordWrapped("\"" + readingText + "\"", 40, 115, 720, 32, 2);
@@ -1075,7 +1075,7 @@ void loop() {
         } else if (currentMode == MODE_SET_BED) {
           shiftTime(targetBedHour, targetBedMin, 15);
         } else if (currentMode == MODE_READING && botmText.length() > 0) {
-          botmPage = (botmPage - 1 + botmTotalPages) % botmTotalPages;
+          if (botmPage < botmTotalPages - 1) botmPage++;
         } else {
           currentMode = MODE_READING;
           int targetWeek = (botmActiveWeek > 0) ? botmActiveWeek : 1;
@@ -1104,7 +1104,7 @@ void loop() {
       } else if (currentMode == MODE_SET_BED) {
         shiftTime(targetBedHour, targetBedMin, -15);
       } else if (currentMode == MODE_READING && botmText.length() > 0) {
-        botmPage = (botmPage + 1) % botmTotalPages;
+        if (botmPage > 0) botmPage--;
       } else {
         currentMode = MODE_SHUFFLE;
         currentNounIdx = (currentNounIdx + 1) % NUM_NOUNS;
