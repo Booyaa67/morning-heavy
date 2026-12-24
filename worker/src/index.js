@@ -708,9 +708,9 @@ export default {
       return d.toLocaleString("en-US", { month: "long", year: "numeric" });
     }
     function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, function (c) {
-        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c];
-      });
+      var d = document.createElement("div");
+      d.textContent = str;
+      return d.innerHTML;
     }
     function formatParagraph(p) {
       return escapeHtml(p).replace(/_([^_]+)_/g, "<em>$1</em>");
