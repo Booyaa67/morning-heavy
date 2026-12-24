@@ -540,6 +540,260 @@ export default {
       }
     }
 
+    if (url.pathname === '/reader' && request.method === 'GET') {
+      const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Morning Heavy — Book of the Month</title>
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --paper: #fdfcf9;
+      --ink: #1e1e1c;
+      --muted: #6c6a63;
+      --border: #dfdbd0;
+      --accent: #2c2b28;
+      --font-size: 18px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Georgia", "Iowan Old Style", "Palatino", serif;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(246, 244, 239, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .brand {
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .controls { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--ink); }
+    .container { max-width: 720px; margin: 0 auto; padding: 36px 22px 80px; }
+    .header { text-align: center; margin-bottom: 28px; }
+    .eyebrow {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 12px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    h1 { font-size: 32px; font-weight: 500; margin: 0 0 6px; letter-spacing: -0.01em; }
+    .author { color: var(--muted); font-style: italic; margin: 0; }
+    .week-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin: 28px 0 32px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .tab {
+      border: 1px solid var(--border);
+      background: var(--paper);
+      border-radius: 8px;
+      padding: 10px 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .tab.locked { opacity: 0.5; cursor: not-allowed; }
+    .tab .w-label { display: block; font-size: 13px; font-weight: 600; }
+    .tab .w-meta { display: block; font-size: 11px; opacity: 0.75; margin-top: 2px; }
+    .paper {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 36px 40px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+      font-size: var(--font-size);
+    }
+    .paper p { margin: 0 0 1.25em; }
+    .paper .section-meta {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding-bottom: 16px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+    }
+    .progress-bar {
+      position: fixed;
+      top: 0; left: 0; height: 3px; width: 0%;
+      background: var(--accent);
+      z-index: 20;
+      transition: width 0.1s linear;
+    }
+    .nav-footer {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    @media (max-width: 600px) {
+      .paper { padding: 24px 20px; }
+      .week-tabs { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress-bar" id="progressBar"></div>
+  <div class="topbar">
+    <div class="brand">Morning Heavy · Book Club</div>
+    <div class="controls">
+      <button class="btn" id="fontDown" title="Smaller text">A-</button>
+      <button class="btn" id="fontUp" title="Larger text">A+</button>
+    </div>
+  </div>
+  <main class="container">
+    <header class="header">
+      <div class="eyebrow" id="bookMonth">Loading…</div>
+      <h1 id="bookTitle">—</h1>
+      <p class="author" id="bookAuthor"></p>
+    </header>
+    <div class="week-tabs" id="weekTabs"></div>
+    <article class="paper" id="readerBody">
+      <p style="color: var(--muted); text-align: center;">Loading this week's reading…</p>
+    </article>
+    <div class="nav-footer">
+      <button class="btn" id="prevWeek" style="visibility:hidden">← Previous Week</button>
+      <button class="btn" id="nextWeek" style="visibility:hidden">Next Week →</button>
+    </div>
+  </main>
+  <script>
+    const MONTH = new URLSearchParams(location.search).get("month") || "2027-01";
+    const PREVIEW = new URLSearchParams(location.search).get("preview") ?? "1";
+    let bookData = null;
+    let activeWeek = Number(localStorage.getItem("botm_week_" + MONTH)) || 1;
+    let fontSize = Number(localStorage.getItem("botm_font_size")) || 18;
+    document.documentElement.style.setProperty("--font-size", fontSize + "px");
+
+    function formatMonth(ym) {
+      const parts = ym.split("-");
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+      return d.toLocaleString("en-US", { month: "long", year: "numeric" });
+    }
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c];
+      });
+    }
+    function formatParagraph(p) {
+      return escapeHtml(p).replace(/_([^_]+)_/g, "<em>$1</em>");
+    }
+    function renderTabs() {
+      const tabs = document.getElementById("weekTabs");
+      tabs.innerHTML = "";
+      bookData.weeks.forEach(function (w) {
+        const el = document.createElement("button");
+        el.className = "tab" + (w.week === activeWeek ? " active" : "") + (!w.unlocked ? " locked" : "");
+        const readMins = Math.max(1, Math.round(w.wordCount / 220));
+        el.innerHTML = "<span class=\"w-label\">Week " + w.week + (w.unlocked ? "" : " 🔒") + "</span>" +
+          "<span class=\"w-meta\">" + (w.unlocked ? readMins + " min read" : "Unlocks " + w.releaseDate) + "</span>";
+        if (w.unlocked) el.onclick = function () { selectWeek(w.week); };
+        tabs.appendChild(el);
+      });
+    }
+    function renderWeek(weekObj) {
+      const body = document.getElementById("readerBody");
+      if (!weekObj || !weekObj.unlocked) {
+        body.innerHTML = "<p style=\"text-align:center;color:var(--muted);\">This week unlocks on <strong>" + (weekObj ? weekObj.releaseDate : "") + "</strong>.</p>";
+        return;
+      }
+      const readMins = Math.max(1, Math.round(weekObj.wordCount / 220));
+      const paragraphs = (weekObj.text || "").split(/\n\n+/).filter(Boolean);
+      body.innerHTML = "<div class=\"section-meta\"><span>Week " + weekObj.week + " of 4 · " + weekObj.releaseDate + "</span>" +
+        "<span>" + weekObj.wordCount.toLocaleString() + " words · ~" + readMins + " min</span></div>" +
+        paragraphs.map(function (p) { return "<p>" + formatParagraph(p) + "</p>"; }).join("");
+      const prevBtn = document.getElementById("prevWeek");
+      const nextBtn = document.getElementById("nextWeek");
+      const prev = bookData.weeks.find(function (w) { return w.week === activeWeek - 1 && w.unlocked; });
+      const next = bookData.weeks.find(function (w) { return w.week === activeWeek + 1 && w.unlocked; });
+      prevBtn.style.visibility = prev ? "visible" : "hidden";
+      nextBtn.style.visibility = next ? "visible" : "hidden";
+      prevBtn.onclick = function () { if (prev) selectWeek(prev.week); };
+      nextBtn.onclick = function () { if (next) selectWeek(next.week); };
+    }
+    function selectWeek(weekNum) {
+      activeWeek = weekNum;
+      localStorage.setItem("botm_week_" + MONTH, String(weekNum));
+      renderTabs();
+      renderWeek(bookData.weeks.find(function (w) { return w.week === weekNum; }));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    async function loadBook() {
+      const url = "/api/botm?month=" + encodeURIComponent(MONTH) + (PREVIEW === "1" ? "&preview=1" : "");
+      const res = await fetch(url);
+      bookData = await res.json();
+      if (!bookData.ok) throw new Error(bookData.error || "Failed to load book");
+      document.getElementById("bookMonth").textContent = formatMonth(bookData.month) + " · Book of the Month";
+      document.getElementById("bookTitle").textContent = bookData.title;
+      document.getElementById("bookAuthor").textContent = "by " + bookData.author;
+      const found = bookData.weeks.find(function (w) { return w.week === activeWeek && w.unlocked; });
+      if (!found) activeWeek = (bookData.weeks.find(function (w) { return w.unlocked; }) || bookData.weeks[0]).week;
+      renderTabs();
+      renderWeek(bookData.weeks.find(function (w) { return w.week === activeWeek; }));
+    }
+    document.getElementById("fontUp").onclick = function () {
+      fontSize = Math.min(26, fontSize + 2);
+      document.documentElement.style.setProperty("--font-size", fontSize + "px");
+      localStorage.setItem("botm_font_size", String(fontSize));
+    };
+    document.getElementById("fontDown").onclick = function () {
+      fontSize = Math.max(14, fontSize - 2);
+      document.documentElement.style.setProperty("--font-size", fontSize + "px");
+      localStorage.setItem("botm_font_size", String(fontSize));
+    };
+    window.addEventListener("scroll", function () {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = max > 0 ? Math.min(100, (window.scrollY / max) * 100) : 0;
+      document.getElementById("progressBar").style.width = pct + "%";
+    });
+    loadBook().catch(function (err) {
+      document.getElementById("readerBody").innerHTML = "<p style=\"color:#a33;text-align:center;\">Could not load Book of the Month: " + escapeHtml(err.message) + "</p>";
+    });
+  </script>
+</body>
+</html>`;
+      return new Response(html, {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+      });
+    }
+
     if (url.pathname === '/api/botm' && request.method === 'GET') {
       const month = url.searchParams.get('month') || '2027-01';
       const weekParam = url.searchParams.get('week');
