@@ -1267,6 +1267,7 @@ const HTML_CONTENT = [
   '      </div>',
   '      <div class="header-links">',
   '        <button type="button" id="open-guide-btn" class="nav-link">How It Works</button>',
+  '        <a href="/reader" class="nav-link">Book Club</a>',
   '        <a href="https://morningheavy.com" target="_blank" rel="noopener noreferrer" class="nav-link">Visit Morning Heavy ↗</a>',
   '      </div>',
   '    </header>',
