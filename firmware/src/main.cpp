@@ -817,7 +817,7 @@ void renderScreen() {
       String pageSlice = botmText.substring(startIdx, endIdx);
       drawWordWrapped(pageSlice, 40, 100, 720, 28, 2);
       String fStatus = "Page " + String(botmPage + 1) + " of " + String(botmTotalPages);
-      drawFooter(fStatus, "W1: Next Page  |  W2: Reload (Hold: Set Time)  |  Green: Back");
+      drawFooter(fStatus.c_str(), "W1: Next Page  |  W2: Reload (Hold: Set Time)  |  Green: Back");
     } else {
       drawHeader("Morning Quiet-Hours Reading (Screen-Free)");
       drawWordWrapped("\"" + readingText + "\"", 40, 115, 720, 32, 2);
