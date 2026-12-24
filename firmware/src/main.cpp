@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.34"
+#define CURRENT_VERSION     "2.1.35"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -338,7 +338,38 @@ String botmText = "";
 String botmWeekLabel = "";
 int botmPage = 0;
 int botmTotalPages = 1;
+int botmLoadedWeek = -1;
 const int BOTM_CHARS_PER_PAGE = 420;
+const int BOTM_MAX_PAGES = 64;
+int botmPageStarts[BOTM_MAX_PAGES];
+int botmPageEnds[BOTM_MAX_PAGES];
+
+void buildBotmPages() {
+  botmTotalPages = 0;
+  int len = botmText.length();
+  int pos = 0;
+  while (pos < len && botmTotalPages < BOTM_MAX_PAGES) {
+    while (pos < len && botmText[pos] == ' ') pos++;
+    if (pos >= len) break;
+    int end = pos + BOTM_CHARS_PER_PAGE;
+    if (end >= len) {
+      end = len;
+    } else {
+      // Snap back to last space so words are never cut in half
+      int lastSpace = botmText.lastIndexOf(' ', end);
+      if (lastSpace > pos) end = lastSpace;
+    }
+    botmPageStarts[botmTotalPages] = pos;
+    botmPageEnds[botmTotalPages] = end;
+    botmTotalPages++;
+    pos = end;
+  }
+  if (botmTotalPages < 1) {
+    botmPageStarts[0] = 0;
+    botmPageEnds[0] = 0;
+    botmTotalPages = 1;
+  }
+}
 String liveQuoteText = "";
 String liveQuoteCite = "";
 bool inScreenSaver = false;
@@ -532,9 +563,13 @@ void fetchBotmWeek() {
           botmText.replace("\n\n", " ");
           botmText.replace("\n", " ");
           botmWeekLabel = title + "  |  Week " + String(targetWeek);
-          botmPage = 0;
-          botmTotalPages = (botmText.length() + BOTM_CHARS_PER_PAGE - 1) / BOTM_CHARS_PER_PAGE;
-          if (botmTotalPages < 1) botmTotalPages = 1;
+          buildBotmPages();
+          if (botmLoadedWeek != targetWeek) {
+            botmPage = 0;
+            botmLoadedWeek = targetWeek;
+          } else if (botmPage >= botmTotalPages) {
+            botmPage = 0;
+          }
           break;
         }
       }
@@ -811,13 +846,20 @@ void renderScreen() {
   } else if (currentMode == MODE_READING) {
     if (botmText.length() > 0) {
       drawHeader("Book Club: " + botmWeekLabel);
-      int startIdx = botmPage * BOTM_CHARS_PER_PAGE;
-      int endIdx = startIdx + BOTM_CHARS_PER_PAGE;
-      if (endIdx > (int)botmText.length()) endIdx = botmText.length();
+      int startIdx = botmPageStarts[botmPage];
+      int endIdx = botmPageEnds[botmPage];
       String pageSlice = botmText.substring(startIdx, endIdx);
       drawWordWrapped(pageSlice, 40, 100, 720, 28, 2);
+      // Reading progress bar right above footer line
+      int pct = ((botmPage + 1) * 100) / botmTotalPages;
+      tft.drawRect(40, 386, 620, 10, TFT_BLACK);
+      int fillW = ((botmPage + 1) * 616) / botmTotalPages;
+      if (fillW > 0) tft.fillRect(42, 388, fillW, 6, TFT_BLACK);
+      tft.setTextSize(1);
+      tft.setCursor(672, 387);
+      tft.print(String(pct) + "%");
       String fStatus = "Page " + String(botmPage + 1) + " of " + String(botmTotalPages);
-      drawFooter(fStatus.c_str(), "W1: Next Page  |  W2: Reload (Hold: Set Time)  |  Green: Back");
+      drawFooter(fStatus.c_str(), "W1: Next  |  W2: Prev (Hold: Set Time)  |  Green: Back");
     } else {
       drawHeader("Morning Quiet-Hours Reading (Screen-Free)");
       drawWordWrapped("\"" + readingText + "\"", 40, 115, 720, 32, 2);
@@ -1032,9 +1074,14 @@ void loop() {
           shiftTime(targetWakeHour, targetWakeMin, 15);
         } else if (currentMode == MODE_SET_BED) {
           shiftTime(targetBedHour, targetBedMin, 15);
+        } else if (currentMode == MODE_READING && botmText.length() > 0) {
+          botmPage = (botmPage - 1 + botmTotalPages) % botmTotalPages;
         } else {
           currentMode = MODE_READING;
-          fetchBotmWeek();
+          int targetWeek = (botmActiveWeek > 0) ? botmActiveWeek : 1;
+          if (botmText.length() == 0 || botmLoadedWeek != targetWeek) {
+            fetchBotmWeek();
+          }
           if (botmText.length() == 0) fetchMorningReading();
   fetchDailyArt();
   fetchShuffleWords();
