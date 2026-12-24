@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.29"
+#define CURRENT_VERSION     "2.1.30"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -329,6 +329,10 @@ String weatherCond = "";
 String weatherSunrise = "";
 String weatherSunset = "";
 String weatherDate = "";
+String botmTitle = "";
+int botmTotalWeeks = 4;
+int botmActiveWeek = 0;
+String botmNextRelease = "";
 String liveQuoteText = "";
 String liveQuoteCite = "";
 bool inScreenSaver = false;
@@ -436,6 +440,14 @@ void fetchScreenSaverMeta() {
       weatherDate = w["dateLabel"].as<String>();
       if (weatherSunrise.length() > 0 && weatherSunset.length() > 0) {
         sunLine = weatherSunrise + " - " + weatherSunset;
+      }
+      JsonObject b = doc["botm"];
+      if (!b.isNull()) {
+        botmTitle = b["title"].as<String>();
+        botmTotalWeeks = b["totalWeeks"].as<int>();
+        if (botmTotalWeeks <= 0) botmTotalWeeks = 4;
+        botmActiveWeek = b["activeWeek"].as<int>();
+        botmNextRelease = b["nextReleaseDate"].as<String>();
       }
       JsonObject q = doc["quote"];
       if (!q.isNull()) {
@@ -654,6 +666,35 @@ void drawScreenSaver() {
   tft.setCursor(80, 385);
   String qc = liveQuoteCite.length() > 0 ? liveQuoteCite : readingCite;
   tft.print("- " + qc);
+
+  if (botmTitle.length() > 0) {
+    tft.drawFastHLine(40, 424, 720, TFT_BLACK);
+    tft.setTextSize(1);
+    tft.setCursor(40, 438);
+    String label = "BOOK CLUB: " + botmTitle;
+    if (botmActiveWeek > 0) {
+      label += "  |  Week " + String(botmActiveWeek) + " of " + String(botmTotalWeeks);
+    } else if (botmNextRelease.length() > 0) {
+      label += "  |  Starts " + botmNextRelease;
+    }
+    tft.print(label);
+
+    // 4-segment progress bar on the right
+    int segW = 28;
+    int segH = 8;
+    int segGap = 6;
+    int totalW = botmTotalWeeks * segW + (botmTotalWeeks - 1) * segGap;
+    int startX = 760 - totalW;
+    int segY = 438;
+    for (int i = 0; i < botmTotalWeeks; i++) {
+      int sx = startX + i * (segW + segGap);
+      if (i < botmActiveWeek) {
+        tft.fillRect(sx, segY, segW, segH, TFT_BLACK);
+      } else {
+        tft.drawRect(sx, segY, segW, segH, TFT_BLACK);
+      }
+    }
+  }
 
   tft.update();
   inScreenSaver = true;
