@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.32"
+#define CURRENT_VERSION     "2.1.33"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -334,6 +334,11 @@ int botmTotalWeeks = 4;
 int botmActiveWeek = 0;
 String botmNextRelease = "";
 String metaDiag = "";
+String botmText = "";
+String botmWeekLabel = "";
+int botmPage = 0;
+int botmTotalPages = 1;
+const int BOTM_CHARS_PER_PAGE = 420;
 String liveQuoteText = "";
 String liveQuoteCite = "";
 bool inScreenSaver = false;
@@ -507,6 +512,36 @@ void fetchDailyArt() {
   http.end();
 }
 
+
+void fetchBotmWeek() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(10000);
+  if (!http.begin(client, "https://sleep.morningheavy.com/api/botm?t=" + String(millis()))) return;
+  if (http.GET() == 200) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getString())) {
+      String title = doc["title"].as<String>();
+      JsonArray weeks = doc["weeks"];
+      int targetWeek = (botmActiveWeek > 0) ? botmActiveWeek : 1;
+      for (JsonObject w : weeks) {
+        if (w["week"].as<int>() == targetWeek) {
+          botmText = w["text"].as<String>();
+          botmText.replace("\n\n", " ");
+          botmText.replace("\n", " ");
+          botmWeekLabel = title + "  |  Week " + String(targetWeek);
+          botmPage = 0;
+          botmTotalPages = (botmText.length() + BOTM_CHARS_PER_PAGE - 1) / BOTM_CHARS_PER_PAGE;
+          if (botmTotalPages < 1) botmTotalPages = 1;
+          break;
+        }
+      }
+    }
+  }
+  http.end();
+}
 
 void fetchMorningReading() {
   if (WiFi.status() != WL_CONNECTED) return;
@@ -774,13 +809,24 @@ void renderScreen() {
     drawFooter("Cognitive Shuffle");
 
   } else if (currentMode == MODE_READING) {
-    drawHeader("Morning Quiet-Hours Reading (Screen-Free)");
-    drawWordWrapped("\"" + readingText + "\"", 40, 115, 720, 32, 2);
-    tft.setTextSize(2);
-    tft.setCursor(40, 360);
-    String qc = liveQuoteCite.length() > 0 ? liveQuoteCite : readingCite;
-  tft.print("- " + qc);
-    drawFooter("Live Reading Ready");
+    if (botmText.length() > 0) {
+      drawHeader("Book Club: " + botmWeekLabel);
+      int startIdx = botmPage * BOTM_CHARS_PER_PAGE;
+      int endIdx = startIdx + BOTM_CHARS_PER_PAGE;
+      if (endIdx > (int)botmText.length()) endIdx = botmText.length();
+      String pageSlice = botmText.substring(startIdx, endIdx);
+      drawWordWrapped(pageSlice, 40, 100, 720, 28, 2);
+      String fStatus = "Page " + String(botmPage + 1) + " of " + String(botmTotalPages);
+      drawFooter(fStatus, "W1: Next Page  |  W2: Reload (Hold: Set Time)  |  Green: Back");
+    } else {
+      drawHeader("Morning Quiet-Hours Reading (Screen-Free)");
+      drawWordWrapped("\"" + readingText + "\"", 40, 115, 720, 32, 2);
+      tft.setTextSize(2);
+      tft.setCursor(40, 360);
+      String qc = liveQuoteCite.length() > 0 ? liveQuoteCite : readingCite;
+      tft.print("- " + qc);
+      drawFooter("Live Reading Ready");
+    }
 
   } else if (currentMode == MODE_SET_WAKE) {
     drawHeader("Adjust Target Wake Time");
@@ -988,7 +1034,8 @@ void loop() {
           shiftTime(targetBedHour, targetBedMin, 15);
         } else {
           currentMode = MODE_READING;
-          fetchMorningReading();
+          fetchBotmWeek();
+          if (botmText.length() == 0) fetchMorningReading();
   fetchDailyArt();
   fetchShuffleWords();
         }
