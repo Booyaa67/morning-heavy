@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.30"
+#define CURRENT_VERSION     "2.1.31"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -294,7 +294,10 @@ void fetchShuffleWords() {
   http.begin(client, endpoint);
   http.setTimeout(8000);
 
-  if (http.GET() == 200) {
+  int httpCode = http.GET();
+  if (httpCode != 200) { metaDiag = "http " + String(httpCode); }
+  if (httpCode == 200) {
+    metaDiag = "ok";
     String payload = http.getString();
     StaticJsonDocument<2048> doc;
     if (!deserializeJson(doc, payload)) {
@@ -333,6 +336,7 @@ String botmTitle = "";
 int botmTotalWeeks = 4;
 int botmActiveWeek = 0;
 String botmNextRelease = "";
+String metaDiag = "";
 String liveQuoteText = "";
 String liveQuoteCite = "";
 bool inScreenSaver = false;
@@ -415,7 +419,7 @@ void drawSunHorizonIcon(int cx, int cy) {
 }
 
 void fetchScreenSaverMeta() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (WiFi.status() != WL_CONNECTED) { metaDiag = "no wifi"; return; }
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
@@ -667,7 +671,12 @@ void drawScreenSaver() {
   String qc = liveQuoteCite.length() > 0 ? liveQuoteCite : readingCite;
   tft.print("- " + qc);
 
-  if (botmTitle.length() > 0) {
+  if (botmTitle.length() == 0 && metaDiag.length() > 0) {
+    tft.drawFastHLine(40, 424, 720, TFT_BLACK);
+    tft.setTextSize(1);
+    tft.setCursor(40, 438);
+    tft.print("BOOK CLUB: waiting (" + metaDiag + ")");
+  } else if (botmTitle.length() > 0) {
     tft.drawFastHLine(40, 424, 720, TFT_BLACK);
     tft.setTextSize(1);
     tft.setCursor(40, 438);
