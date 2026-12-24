@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.31"
+#define CURRENT_VERSION     "2.1.32"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -937,6 +937,7 @@ void loop() {
       beepDouble();
       Serial.println("Long press Green: forcing KV relay sync...");
       pullScheduleFromRelay();
+      fetchScreenSaverMeta();
       lastRefreshTime = nowMs;
       renderScreen();
     }
