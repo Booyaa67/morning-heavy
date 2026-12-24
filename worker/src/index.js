@@ -889,7 +889,31 @@ export default {
       const quote = typeof getDailyQuoteAndArtPrompt === "function"
         ? await getDailyQuoteAndArtPrompt(env, false)
         : null;
-      return new Response(JSON.stringify({ weather, quote }), {
+      let botm = null;
+      if (env.SCHEDULES) {
+        const now = new Date();
+        const ym = now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0");
+        const today = now.toISOString().slice(0, 10);
+        const raw = await env.SCHEDULES.get("botm:" + ym) || await env.SCHEDULES.get("botm:2027-01");
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            const weeks = Array.isArray(parsed.weeks) ? parsed.weeks : [];
+            const unlocked = weeks.filter(function (w) { return w.releaseDate && w.releaseDate <= today; });
+            const activeWeek = unlocked.length > 0 ? unlocked[unlocked.length - 1].week : 0;
+            botm = {
+              month: parsed.month || ym,
+              title: parsed.title || "",
+              author: parsed.author || "",
+              totalWeeks: weeks.length || 4,
+              unlockedWeeks: unlocked.length,
+              activeWeek: activeWeek,
+              nextReleaseDate: (weeks.find(function (w) { return w.releaseDate && w.releaseDate > today; }) || {}).releaseDate || null
+            };
+          } catch (_) {}
+        }
+      }
+      return new Response(JSON.stringify({ weather, quote, botm }), {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
       });
     }
