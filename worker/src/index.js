@@ -673,7 +673,7 @@ export default {
 <body>
   <div class="progress-bar" id="progressBar"></div>
   <div class="topbar">
-    <div class="brand">Morning Heavy · Book Club</div>
+    <div style="display:flex;align-items:center;gap:14px;"><a href="/" class="btn" style="text-decoration:none;">← Back</a><a href="/" class="brand" style="text-decoration:none;">Morning Heavy · Book Club</a></div>
     <div class="controls">
       <button class="btn" id="fontDown" title="Smaller text">A-</button>
       <button class="btn" id="fontUp" title="Larger text">A+</button>
