@@ -540,6 +540,66 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/botm' && request.method === 'GET') {
+      const month = url.searchParams.get('month') || '2027-01';
+      const weekParam = url.searchParams.get('week');
+      const preview = url.searchParams.get('preview') === '1';
+      const today = new Date().toISOString().slice(0, 10);
+
+      if (!env.SCHEDULES) {
+        return new Response(JSON.stringify({ ok: false, error: "SCHEDULES KV binding missing" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+        });
+      }
+
+      const raw = await env.SCHEDULES.get(`botm:${month}`);
+      if (!raw) {
+        return new Response(JSON.stringify({ ok: false, error: `No book found for ${month}` }), {
+          status: 404,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+        });
+      }
+
+      const book = JSON.parse(raw);
+      const weeks = book.weeks.map((w) => {
+        const unlocked = preview || today >= w.releaseDate;
+        return unlocked
+          ? { ...w, unlocked: true }
+          : { week: w.week, releaseDate: w.releaseDate, wordCount: w.wordCount, unlocked: false };
+      });
+
+      if (weekParam) {
+        const target = weeks.find((w) => String(w.week) === String(weekParam));
+        if (!target) {
+          return new Response(JSON.stringify({ ok: false, error: "Week not found" }), {
+            status: 404,
+            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+          });
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          month: book.month,
+          title: book.title,
+          author: book.author,
+          week: target
+        }), {
+          headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" }
+        });
+      }
+
+      return new Response(JSON.stringify({
+        ok: true,
+        month: book.month,
+        title: book.title,
+        author: book.author,
+        totalWords: book.totalWords,
+        weeks
+      }), {
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" }
+      });
+    }
+
     if (url.pathname === '/api/screensaver-meta' && request.method === 'GET') {
       const weather = await getWeatherSummary(env, request);
       const quote = typeof getDailyQuoteAndArtPrompt === "function"
