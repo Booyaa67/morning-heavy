@@ -696,7 +696,7 @@ export default {
   </main>
   <script>
     const MONTH = new URLSearchParams(location.search).get("month") || "2027-01";
-    const PREVIEW = new URLSearchParams(location.search).get("preview") ?? "1";
+    const PREVIEW = new URLSearchParams(location.search).get("preview") ?? "0";
     let bookData = null;
     let activeWeek = Number(localStorage.getItem("botm_week_" + MONTH)) || 1;
     let fontSize = Number(localStorage.getItem("botm_font_size")) || 18;
