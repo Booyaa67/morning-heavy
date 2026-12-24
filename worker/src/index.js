@@ -708,7 +708,7 @@ export default {
       return d.toLocaleString("en-US", { month: "long", year: "numeric" });
     }
     function escapeHtml(str) {
-      var d = document.createElement("div");
+      const d = document.createElement("div");
       d.textContent = str;
       return d.innerHTML;
     }
@@ -722,23 +722,47 @@ export default {
         const el = document.createElement("button");
         el.className = "tab" + (w.week === activeWeek ? " active" : "") + (!w.unlocked ? " locked" : "");
         const readMins = Math.max(1, Math.round(w.wordCount / 220));
-        el.innerHTML = "<span class=\"w-label\">Week " + w.week + (w.unlocked ? "" : " 🔒") + "</span>" +
-          "<span class=\"w-meta\">" + (w.unlocked ? readMins + " min read" : "Unlocks " + w.releaseDate) + "</span>";
+        const label = document.createElement("span");
+        label.className = "w-label";
+        label.textContent = "Week " + w.week + (w.unlocked ? "" : " 🔒");
+        const meta = document.createElement("span");
+        meta.className = "w-meta";
+        meta.textContent = w.unlocked ? readMins + " min read" : "Unlocks " + w.releaseDate;
+        el.appendChild(label);
+        el.appendChild(meta);
         if (w.unlocked) el.onclick = function () { selectWeek(w.week); };
         tabs.appendChild(el);
       });
     }
     function renderWeek(weekObj) {
       const body = document.getElementById("readerBody");
+      body.innerHTML = "";
       if (!weekObj || !weekObj.unlocked) {
-        body.innerHTML = "<p style=\"text-align:center;color:var(--muted);\">This week unlocks on <strong>" + (weekObj ? weekObj.releaseDate : "") + "</strong>.</p>";
+        const p = document.createElement("p");
+        p.style.textAlign = "center";
+        p.style.color = "var(--muted)";
+        p.textContent = "This week unlocks on " + (weekObj ? weekObj.releaseDate : "") + ".";
+        body.appendChild(p);
         return;
       }
       const readMins = Math.max(1, Math.round(weekObj.wordCount / 220));
-      const paragraphs = (weekObj.text || "").split(/\n\n+/).filter(Boolean);
-      body.innerHTML = "<div class=\"section-meta\"><span>Week " + weekObj.week + " of 4 · " + weekObj.releaseDate + "</span>" +
-        "<span>" + weekObj.wordCount.toLocaleString() + " words · ~" + readMins + " min</span></div>" +
-        paragraphs.map(function (p) { return "<p>" + formatParagraph(p) + "</p>"; }).join("");
+      const metaDiv = document.createElement("div");
+      metaDiv.className = "section-meta";
+      const left = document.createElement("span");
+      left.textContent = "Week " + weekObj.week + " of 4 · " + weekObj.releaseDate;
+      const right = document.createElement("span");
+      right.textContent = weekObj.wordCount.toLocaleString() + " words · ~" + readMins + " min";
+      metaDiv.appendChild(left);
+      metaDiv.appendChild(right);
+      body.appendChild(metaDiv);
+
+      const paragraphs = (weekObj.text || "").split(String.fromCharCode(10, 10)).filter(Boolean);
+      paragraphs.forEach(function (text) {
+        const p = document.createElement("p");
+        p.innerHTML = formatParagraph(text);
+        body.appendChild(p);
+      });
+
       const prevBtn = document.getElementById("prevWeek");
       const nextBtn = document.getElementById("nextWeek");
       const prev = bookData.weeks.find(function (w) { return w.week === activeWeek - 1 && w.unlocked; });
@@ -784,7 +808,13 @@ export default {
       document.getElementById("progressBar").style.width = pct + "%";
     });
     loadBook().catch(function (err) {
-      document.getElementById("readerBody").innerHTML = "<p style=\"color:#a33;text-align:center;\">Could not load Book of the Month: " + escapeHtml(err.message) + "</p>";
+      const body = document.getElementById("readerBody");
+      body.innerHTML = "";
+      const p = document.createElement("p");
+      p.style.color = "#a33";
+      p.style.textAlign = "center";
+      p.textContent = "Could not load Book of the Month: " + err.message;
+      body.appendChild(p);
     });
   </script>
 </body>
