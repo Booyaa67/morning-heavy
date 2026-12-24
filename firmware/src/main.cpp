@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.33"
+#define CURRENT_VERSION     "2.1.34"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -1056,6 +1056,8 @@ void loop() {
         shiftTime(targetWakeHour, targetWakeMin, -15);
       } else if (currentMode == MODE_SET_BED) {
         shiftTime(targetBedHour, targetBedMin, -15);
+      } else if (currentMode == MODE_READING && botmText.length() > 0) {
+        botmPage = (botmPage + 1) % botmTotalPages;
       } else {
         currentMode = MODE_SHUFFLE;
         currentNounIdx = (currentNounIdx + 1) % NUM_NOUNS;
