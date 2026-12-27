@@ -716,6 +716,7 @@ export default {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Morning Heavy — Book of the Month</title>
+  <link rel="icon" type="image/png" href="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781">
   <style>
     :root {
       --bg: #f6f4ef;
@@ -982,7 +983,7 @@ export default {
       const p = document.createElement("p");
       p.style.color = "#a33";
       p.style.textAlign = "center";
-      p.textContent = "Could not load Book of the Month: " + err.message;
+      p.textContent = "Please sign in to read Book of the Month. <br><br><a href=\"/\" style=\"display:inline-block;padding:8px 16px;border-radius:8px;background:#0ea5e9;color:#fff;text-decoration:none;font-family:sans-serif;font-size:13px;font-weight:600;\">Go to Sign In</a>";
       body.appendChild(p);
     });
   </script>
