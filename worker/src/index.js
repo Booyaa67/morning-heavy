@@ -522,6 +522,16 @@ export default {
 
     // --- Relay Pull (polled by the E1001) ---
     if (request.method === 'GET' && url.pathname === '/api/relay/pull') {
+      const isBrowser = Boolean(
+        request.headers.get("Sec-Fetch-Mode") ||
+        request.headers.get("Sec-Fetch-Site") ||
+        request.headers.get("Origin") ||
+        (request.headers.get("Referer") || "").includes(url.host)
+      );
+      if (isBrowser) {
+        const auth = await requireAuth(request, env);
+        if (auth.response) return auth.response;
+      }
       if (!env.SCHEDULES) {
         return new Response(JSON.stringify({ error: "KV binding 'SCHEDULES' is missing in settings." }), {
           status: 500,
