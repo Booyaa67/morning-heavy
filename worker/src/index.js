@@ -324,6 +324,83 @@ async function getSessionUser(request, env) {
 }
 
 
+const FREE_LIMITS = { chat: 3, advice: 1 };
+
+function todayUtcKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function getUserRecord(email, env) {
+  const norm = String(email || "").trim().toLowerCase();
+  const defaults = { tier: "free", e1001Owner: false, shopifyCustomerId: null };
+  if (!norm || !env.SCHEDULES) return defaults;
+  try {
+    const rec = await env.SCHEDULES.get("user:" + norm, "json");
+    if (!rec || typeof rec !== "object") return defaults;
+    return {
+      tier: rec.tier === "pro" ? "pro" : "free",
+      e1001Owner: Boolean(rec.e1001Owner),
+      shopifyCustomerId: rec.shopifyCustomerId || null,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+async function getDailyUsage(email, env) {
+  const norm = String(email || "").trim().toLowerCase();
+  const defaults = { chat: 0, advice: 0 };
+  if (!norm || !env.SCHEDULES) return defaults;
+  try {
+    const rec = await env.SCHEDULES.get("usage:" + norm + ":" + todayUtcKey(), "json");
+    if (!rec || typeof rec !== "object") return defaults;
+    return {
+      chat: Number(rec.chat) || 0,
+      advice: Number(rec.advice) || 0,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+async function checkAndIncrementQuota(email, feature, env) {
+  const norm = String(email || "").trim().toLowerCase();
+  const record = await getUserRecord(norm, env);
+  const isUnlimited = record.tier === "pro" || record.e1001Owner === true;
+  if (isUnlimited) {
+    return { ok: true, isUnlimited: true, record, usage: null, response: null };
+  }
+  const limit = FREE_LIMITS[feature] ?? 0;
+  const usage = await getDailyUsage(norm, env);
+  const current = Number(usage[feature]) || 0;
+  if (current >= limit) {
+    const label = feature === "chat" ? "Luna AI Coach messages" : "AI Action Protocols";
+    return {
+      ok: false,
+      isUnlimited: false,
+      record,
+      usage,
+      response: new Response(JSON.stringify({
+        ok: false,
+        code: "QUOTA_EXCEEDED",
+        feature,
+        limit,
+        used: current,
+        error: `You have used your ${limit} free daily ${label}. Upgrade to Morning Heavy Club (or pair an E1001) for unlimited access.`,
+      }), { status: 402, headers: { "Content-Type": "application/json" } }),
+    };
+  }
+  usage[feature] = current + 1;
+  if (env.SCHEDULES) {
+    await env.SCHEDULES.put(
+      "usage:" + norm + ":" + todayUtcKey(),
+      JSON.stringify(usage),
+      { expirationTtl: 86400 * 2 }
+    );
+  }
+  return { ok: true, isUnlimited: false, record, usage, response: null };
+}
+
 async function requireAuth(request, env) {
   const user = await getSessionUser(request, env);
   if (!user) {
@@ -458,7 +535,23 @@ export default {
     // --- Auth: Current User ---
     if (request.method === 'GET' && url.pathname === '/api/auth/me') {
       const user = await getSessionUser(request, env);
-      return new Response(JSON.stringify({ ok: Boolean(user), user }), {
+      let enrichedUser = user;
+      if (user && user.email) {
+        const record = await getUserRecord(user.email, env);
+        const usage = await getDailyUsage(user.email, env);
+        enrichedUser = {
+          ...user,
+          tier: record.tier,
+          e1001Owner: record.e1001Owner,
+          shopifyCustomerId: record.shopifyCustomerId,
+          usage: {
+            chat: usage.chat,
+            advice: usage.advice,
+            limits: FREE_LIMITS,
+          },
+        };
+      }
+      return new Response(JSON.stringify({ ok: Boolean(enrichedUser), user: enrichedUser }), {
         status: user ? 200 : 401,
         headers: { "Content-Type": "application/json" },
       });
@@ -1247,6 +1340,8 @@ export default {
     if (url.pathname === '/api/chat' && request.method === 'POST') {
       const auth = await requireAuth(request, env);
       if (auth.response) return auth.response;
+      const quota = await checkAndIncrementQuota(auth.user.email, "chat", env);
+      if (!quota.ok) return quota.response;
       try {
         if (!env.AI) {
           throw new Error("Workers AI binding 'AI' is missing in settings.");
@@ -1278,6 +1373,8 @@ export default {
     if (url.pathname === '/api/feedback-advice' && request.method === 'POST') {
       const auth = await requireAuth(request, env);
       if (auth.response) return auth.response;
+      const quota = await checkAndIncrementQuota(auth.user.email, "advice", env);
+      if (!quota.ok) return quota.response;
       try {
         if (!env.AI) {
           throw new Error("Workers AI binding 'AI' is missing in settings.");
