@@ -994,6 +994,8 @@ export default {
     }
 
     if (url.pathname === '/api/botm' && request.method === 'GET') {
+      const auth = await requireAuth(request, env);
+      if (auth.response) return auth.response;
       const month = url.searchParams.get('month') || '2027-01';
       const weekParam = url.searchParams.get('week');
       const preview = url.searchParams.get('preview') === '1';
