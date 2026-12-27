@@ -295,6 +295,61 @@ async function getWeatherSummary(env, request) {
   }
 }
 
+// --- Passwordless Magic-Link Auth Helpers (Resend + Cloudflare KV) ---
+function parseCookie(request, name) {
+  const cookieHeader = request.headers.get("Cookie") || "";
+  for (const part of cookieHeader.split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return null;
+}
+
+function generateToken(bytes = 32) {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function getSessionUser(request, env) {
+  const token = parseCookie(request, "mh_session");
+  if (!token || !env.SCHEDULES) return null;
+  const raw = await env.SCHEDULES.get("session:" + token);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function sendMagicLinkEmail(env, toEmail, magicUrl) {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + env.RESEND_API_KEY,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: env.RESEND_FROM_EMAIL || "Morning Heavy <login@auth.morningheavy.com>",
+      to: [toEmail],
+      subject: "Your Morning Heavy sign-in link",
+      html: `<div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #0f172a;">
+        <h2 style="margin-top: 0;">Sign in to Morning Heavy</h2>
+        <p>Click the button below to sign in. This link expires in 15 minutes and can only be used once.</p>
+        <p style="margin: 24px 0;">
+          <a href="${magicUrl}" style="background: #0ea5e9; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: 600; display: inline-block;">Sign In</a>
+        </p>
+        <p style="font-size: 13px; color: #64748b;">If you did not request this link, you can safely ignore this email.</p>
+      </div>`,
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error("Resend error " + res.status + ": " + errText);
+  }
+}
+
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
@@ -319,6 +374,93 @@ export default {
     }
 
     // --- Relay Publish (called by the web app) ---
+    // --- Auth: Request Magic Link ---
+    if (request.method === 'POST' && url.pathname === '/api/auth/request-link') {
+      try {
+        const body = await request.json();
+        const email = String(body.email || "").trim().toLowerCase();
+        if (!email || !email.includes("@")) {
+          return new Response(JSON.stringify({ ok: false, error: "Please enter a valid email address." }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (!env.RESEND_API_KEY) {
+          return new Response(JSON.stringify({ ok: false, error: "RESEND_API_KEY is not configured." }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        const token = generateToken(24);
+        await env.SCHEDULES.put(
+          "magic:" + token,
+          JSON.stringify({ email, createdAt: Date.now() }),
+          { expirationTtl: 900 }
+        );
+        const magicUrl = url.origin + "/api/auth/verify?token=" + encodeURIComponent(token);
+        await sendMagicLinkEmail(env, email, magicUrl);
+        return new Response(JSON.stringify({ ok: true, message: "Check your email for a sign-in link." }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ ok: false, error: err.message || "Failed to send link." }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+
+    // --- Auth: Verify Magic Link & Set Session Cookie ---
+    if (request.method === 'GET' && url.pathname === '/api/auth/verify') {
+      const token = url.searchParams.get("token") || "";
+      if (!token) return new Response("Missing token.", { status: 400 });
+      const raw = await env.SCHEDULES.get("magic:" + token);
+      if (!raw) {
+        return new Response("This sign-in link is invalid or has expired. Please request a new one.", { status: 400 });
+      }
+      await env.SCHEDULES.delete("magic:" + token);
+      const { email } = JSON.parse(raw);
+      const userKey = "user:" + email;
+      let user = await env.SCHEDULES.get(userKey, "json");
+      if (!user) {
+        user = { email, role: "user", createdAt: new Date().toISOString() };
+        await env.SCHEDULES.put(userKey, JSON.stringify(user));
+      }
+      const sessionToken = generateToken(32);
+      const sessionData = { email: user.email, role: user.role || "user", createdAt: Date.now() };
+      await env.SCHEDULES.put("session:" + sessionToken, JSON.stringify(sessionData), {
+        expirationTtl: 60 * 60 * 24 * 30,
+      });
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: "/",
+          "Set-Cookie": `mh_session=${encodeURIComponent(sessionToken)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
+        },
+      });
+    }
+
+    // --- Auth: Current User ---
+    if (request.method === 'GET' && url.pathname === '/api/auth/me') {
+      const user = await getSessionUser(request, env);
+      return new Response(JSON.stringify({ ok: Boolean(user), user }), {
+        status: user ? 200 : 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    // --- Auth: Logout ---
+    if (request.method === 'POST' && url.pathname === '/api/auth/logout') {
+      const token = parseCookie(request, "mh_session");
+      if (token) await env.SCHEDULES.delete("session:" + token);
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: {
+          "Content-Type": "application/json",
+          "Set-Cookie": "mh_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
+        },
+      });
+    }
+
     if (request.method === 'POST' && url.pathname === '/api/relay/publish') {
       try {
         if (!env.SCHEDULES) {
