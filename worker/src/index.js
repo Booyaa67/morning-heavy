@@ -338,7 +338,7 @@ async function getUserRecord(email, env) {
     const rec = await env.SCHEDULES.get("user:" + norm, "json");
     if (!rec || typeof rec !== "object") return defaults;
     return {
-      tier: rec.tier === "pro" ? "pro" : "free",
+      tier: rec.tier === "club_member" ? "club_member" : "free",
       e1001Owner: Boolean(rec.e1001Owner),
       shopifyCustomerId: rec.shopifyCustomerId || null,
     };
@@ -366,7 +366,7 @@ async function getDailyUsage(email, env) {
 async function checkAndIncrementQuota(email, feature, env) {
   const norm = String(email || "").trim().toLowerCase();
   const record = await getUserRecord(norm, env);
-  const isUnlimited = record.tier === "pro" || record.e1001Owner === true;
+  const isUnlimited = record.tier === "club_member" || record.e1001Owner === true;
   if (isUnlimited) {
     return { ok: true, isUnlimited: true, record, usage: null, response: null };
   }
@@ -386,7 +386,7 @@ async function checkAndIncrementQuota(email, feature, env) {
         feature,
         limit,
         used: current,
-        error: `You have used your ${limit} free daily ${label}. Upgrade to Morning Heavy Club (or pair an E1001) for unlimited access.`,
+        error: `You have used your ${limit} free daily ${label}. Become a Club Member (or pair an E1001) for unlimited access.`,
       }), { status: 402, headers: { "Content-Type": "application/json" } }),
     };
   }
