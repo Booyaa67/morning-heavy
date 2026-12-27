@@ -323,6 +323,21 @@ async function getSessionUser(request, env) {
   }
 }
 
+
+async function requireAuth(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return {
+      user: null,
+      response: new Response(
+        JSON.stringify({ ok: false, error: "Please sign in to use this feature.", code: "AUTH_REQUIRED" }),
+        { status: 401, headers: { "Content-Type": "application/json" } }
+      ),
+    };
+  }
+  return { user, response: null };
+}
+
 async function sendMagicLinkEmail(env, toEmail, magicUrl) {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -462,6 +477,8 @@ export default {
     }
 
     if (request.method === 'POST' && url.pathname === '/api/relay/publish') {
+      const auth = await requireAuth(request, env);
+      if (auth.response) return auth.response;
       try {
         if (!env.SCHEDULES) {
           return new Response(JSON.stringify({ error: "KV binding 'SCHEDULES' is missing in settings." }), {
@@ -1080,6 +1097,8 @@ export default {
     }
 
     if (url.pathname === '/api/morning-reading' && request.method === 'POST') {
+      const auth = await requireAuth(request, env);
+      if (auth.response) return auth.response;
       try {
         const body = await request.json().catch(() => ({}));
         const validCats = Array.isArray(body.categories) && body.categories.length > 0
@@ -1208,6 +1227,8 @@ export default {
 
     // API: Luna Sleep Coach Chat Endpoint
     if (url.pathname === '/api/chat' && request.method === 'POST') {
+      const auth = await requireAuth(request, env);
+      if (auth.response) return auth.response;
       try {
         if (!env.AI) {
           throw new Error("Workers AI binding 'AI' is missing in settings.");
@@ -1237,6 +1258,8 @@ export default {
 
     // API: Rest Efficacy Directive (Closed Feedback Loop)
     if (url.pathname === '/api/feedback-advice' && request.method === 'POST') {
+      const auth = await requireAuth(request, env);
+      if (auth.response) return auth.response;
       try {
         if (!env.AI) {
           throw new Error("Workers AI binding 'AI' is missing in settings.");
@@ -2192,6 +2215,9 @@ const HTML_CONTENT = [
   '      setTimeout(function() { if (emailInput) emailInput.focus(); }, 50);',
   '    }',
   '  });',
+  '  window.__mhOpenAuthModal = function(msg) { statusEl.style.color = "#38bdf8"; statusEl.textContent = msg || "Sign in to save data or use AI features."; modal.style.display = "flex"; setTimeout(function() { if (emailInput) emailInput.focus(); }, 50); };',
+  '  var _origFetch = window.fetch;',
+  '  window.fetch = function() { return _origFetch.apply(this, arguments).then(function(res) { if (res.status === 401 && arguments[0] && String(arguments[0]).indexOf("/api/auth/me") === -1) { window.__mhOpenAuthModal(); } return res; }); };',
   '  if (closeBtn) closeBtn.addEventListener("click", function() { modal.style.display = "none"; });',
   '  if (modal) modal.addEventListener("click", function(e) { if (e.target === modal) modal.style.display = "none"; });',
   '  if (form) form.addEventListener("submit", function(e) {',
