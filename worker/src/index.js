@@ -2260,7 +2260,7 @@ const HTML_CONTENT = [
   '      banner = document.createElement("div");',
   '      banner.id = "mhAuthBanner";',
   '      banner.style.cssText = "max-width:1100px;margin:10px auto 0;padding:8px 14px;border-radius:10px;background:rgba(14,165,233,0.12);border:1px solid rgba(56,189,248,0.3);color:#e0f2fe;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:12px;";',
-  '      banner.innerHTML = "<span>Using local-only mode. <a href=\"#\" id=\"mhBannerSignIn\" style=\"color:#38bdf8;font-weight:600;text-decoration:underline;\">Sign in free</a> to unlock Luna AI Coach, AI Protocols, E1001 Sync, and Book Club.</span><button type=\"button\" id=\"mhBannerClose\" aria-label=\"Dismiss\" style=\"background:none;border:none;color:#94a3b8;font-size:16px;cursor:pointer;line-height:1;\">&times;</button>";',
+  '      banner.innerHTML = "<span>Using local-only mode. <a href=\\\"#\\\" id=\\\"mhBannerSignIn\\\" style=\\\"color:#38bdf8;font-weight:600;text-decoration:underline;\\\">Sign in free</a> to unlock Luna AI Coach, AI Protocols, E1001 Sync, and Book Club.</span><button type=\\\"button\\\" id=\\\"mhBannerClose\\\" aria-label=\\\"Dismiss\\\" style=\\\"background:none;border:none;color:#94a3b8;font-size:16px;cursor:pointer;line-height:1;\\\">&times;</button>";',
   '      var hdr = document.querySelector("header");',
   '      if (hdr && hdr.parentNode) hdr.parentNode.insertBefore(banner, hdr.nextSibling);',
   '      var bs = document.getElementById("mhBannerSignIn");',
