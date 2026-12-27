@@ -843,7 +843,8 @@ export default {
 <body>
   <div class="progress-bar" id="progressBar"></div>
   <div class="topbar">
-    <div style="display:flex;align-items:center;gap:14px;"><a href="/" class="btn" style="text-decoration:none;">← Back</a><a href="/" class="brand" style="text-decoration:none;">Morning Heavy · Book Club</a></div>
+    <div style="display:flex;align-items:center;gap:14px;"><a href="/" class="btn" style="text-decoration:none;">← Back</a>
+      <img src="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781" alt="Morning Heavy" style="width:22px;height:22px;border-radius:5px;vertical-align:middle;margin:0 8px 0 12px;" /><a href="/" class="brand" style="text-decoration:none;">Morning Heavy · Book Club</a></div>
     <div class="controls">
       <button class="btn" id="fontDown" title="Smaller text">A-</button>
       <button class="btn" id="fontUp" title="Larger text">A+</button>
@@ -952,6 +953,10 @@ export default {
     async function loadBook() {
       const url = "/api/botm?month=" + encodeURIComponent(MONTH) + (PREVIEW === "1" ? "&preview=1" : "");
       const res = await fetch(url);
+      if (res.status === 401) {
+        document.getElementById("readerBody").innerHTML = "<div style='text-align:center;padding:24px 12px;'><p style='color:#991b1b;font-size:16px;margin-bottom:16px;'>Please sign in to read Book of the Month.</p><a href='/' style='display:inline-block;padding:10px 18px;border-radius:8px;background:#0ea5e9;color:#ffffff;text-decoration:none;font-family:-apple-system,sans-serif;font-size:14px;font-weight:600;'>Go to Sign In</a></div>";
+        return;
+      }
       bookData = await res.json();
       if (!bookData.ok) throw new Error(bookData.error || "Failed to load book");
       document.getElementById("bookMonth").textContent = formatMonth(bookData.month) + " · Book of the Month";
@@ -983,7 +988,7 @@ export default {
       const p = document.createElement("p");
       p.style.color = "#a33";
       p.style.textAlign = "center";
-      p.textContent = "Please sign in to read Book of the Month. <br><br><a href=\"/\" style=\"display:inline-block;padding:8px 16px;border-radius:8px;background:#0ea5e9;color:#fff;text-decoration:none;font-family:sans-serif;font-size:13px;font-weight:600;\">Go to Sign In</a>";
+      p.textContent = "Could not load Book of the Month: " + err.message;
       body.appendChild(p);
     });
   </script>
