@@ -2585,7 +2585,7 @@ const HTML_CONTENT = [
   '    if (adviceBtn) adviceBtn.textContent = signedOut ? "Sign in for AI Protocol" : "Update Action Protocol";',
   '    var syncBtns = Array.prototype.slice.call(document.querySelectorAll("button")).filter(function(b) { return /Sync E1001/.test(b.textContent || ""); });',
   '    syncBtns.forEach(function(b) {',
-  '      b.textContent = signedOut ? "Sign in to Sync E1001" : "Sync E1001";',
+  '      var lbl = b.querySelector("#sync-e1001-label"); if (lbl) lbl.textContent = signedOut ? "Sign in to Sync E1001" : "Sync E1001"; else b.textContent = signedOut ? "Sign in to Sync E1001" : "Sync E1001";',
   '      if (!b.dataset.mhAuthWired) {',
   '        b.dataset.mhAuthWired = "1";',
   '        b.addEventListener("click", function(e) {',
