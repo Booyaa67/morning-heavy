@@ -643,8 +643,6 @@ export default {
     }
 
     if (request.method === 'POST' && url.pathname === '/api/relay/publish') {
-      const auth = await requireAuth(request, env);
-      if (auth.response) return auth.response;
       try {
         if (!env.SCHEDULES) {
           return new Response(JSON.stringify({ error: "KV binding 'SCHEDULES' is missing in settings." }), {
@@ -657,7 +655,7 @@ export default {
         const code = String(body.code || '').trim();
 
         if (!/^\d{6}$/.test(code)) {
-          return new Response(JSON.stringify({ error: 'Code must be 4 digits' }), {
+          return new Response(JSON.stringify({ error: 'Code must be 6 digits' }), {
             status: 400,
             headers: { 'Content-Type': 'application/json' }
           });
