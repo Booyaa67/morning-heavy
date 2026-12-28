@@ -1960,6 +1960,7 @@ const HTML_CONTENT = [
   '          <li><strong>Cognitive Shuffle:</strong> Tap <strong>Start Shuffle</strong> and visualize each neutral object for 5 seconds to interrupt racing thought loops.</li>',
   '          <li><strong>Ephemeral Mind Purge:</strong> Dump worries before bed, optionally download (.txt) or email them, then hit <strong>Release &amp; Dissolve</strong> to clear browser memory.</li>',
   '          <li><strong>Rest Efficacy &amp; Luna AI:</strong> Rate your rest (1&ndash;5 stars) or ask <strong>Luna</strong> a timing question for an immediate somatic protocol.</li>',
+  '          <li><strong>Night Shift: Circadian Adventure:</strong> Type whatever real-world habits you had today (late meals, afternoon caffeine, screens, stress) and tap <strong>Simulate Night</strong> to see how your Adenosine, Cortisol, Melatonin, and Core Temp react hour by hour. Use <strong>Try the Tweak &amp; Replay</strong> to test one realistic change and compare the Morning Forecast.</li>',
   '        </ul>',
   '      </div>',
   '      <div class="guide-step">',
