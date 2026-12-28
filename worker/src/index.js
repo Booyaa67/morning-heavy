@@ -733,6 +733,69 @@ export default {
     }
 
     // Stateless Edge Endpoint: Serves .ics with true HTTP text/calendar headers (zero storage)
+
+    if (url.pathname === "/api/night-shift" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const logText = (body && typeof body.logText === "string") ? body.logText.trim() : "";
+        const previousLog = (body && typeof body.previousLog === "string") ? body.previousLog.trim() : "";
+
+        if (!logText) {
+          return new Response(JSON.stringify({ error: "Please enter what you did today." }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+
+        const systemPrompt = [
+          "You are the witty, science-backed Game Master for \"Night Shift,\" a circadian rhythm text adventure inside Morning Heavy.",
+          "The user will describe messy real-world habits (food, caffeine, alcohol, screens, exercise, stress, naps, sunlight).",
+          "Translate their day into a playful, vivid, hour-by-hour internal biology story tracking Adenosine, Cortisol, Melatonin, and Core Temp.",
+          "Respond ONLY with valid JSON matching this exact schema (no markdown fences, no extra prose):",
+          "{",
+          "  \"headline\": \"Short punchy 4-6 word title for tonight's run\",",
+          "  \"sleepScore\": 0,",
+          "  \"morningForecast\": \"1-2 witty sentences describing how they will feel waking up tomorrow\",",
+          "  \"timeline\": [",
+          "    {",
+          "      \"time\": \"e.g. 9:30 PM\",",
+          "      \"system\": \"Adenosine | Cortisol | Melatonin | Core Temp\",",
+          "      \"event\": \"Short vivid reaction in 1-2 sentences\",",
+          "      \"impact\": \"good | neutral | rough\"",
+          "    }",
+          "  ],",
+          "  \"oneHabitTweak\": \"A single, specific, realistic tweak they can replay with to meaningfully improve the night\"",
+          "}"
+        ].join("\n");
+
+        const userPrompt = previousLog
+          ? `Previous day: "${previousLog}"\nNew replayed day with tweak: "${logText}"\nHighlight what improved.`
+          : `Today's real log: "${logText}"`;
+
+        const aiResp = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt }
+          ],
+          temperature: 0.7,
+          max_tokens: 700
+        });
+
+        const raw = (aiResp && aiResp.response) ? String(aiResp.response) : "";
+        const match = raw.match(/\{[\s\S]*\}/);
+        const parsed = match ? JSON.parse(match[0]) : { error: "Could not parse story", raw };
+
+        return new Response(JSON.stringify(parsed), {
+          headers: { "Content-Type": "application/json" }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: "Night Shift simulation failed", detail: String(err && err.message || err) }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+    }
+
     if (url.pathname === '/api/calendar.ics') {
       const bed = url.searchParams.get('bed') || '22:30';
       const wake = url.searchParams.get('wake') || '06:15';
