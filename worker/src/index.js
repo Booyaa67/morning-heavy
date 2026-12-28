@@ -772,7 +772,7 @@ export default {
           ? `Previous day: "${previousLog}"\nNew replayed day with tweak: "${logText}"\nHighlight what improved.`
           : `Today's real log: "${logText}"`;
 
-        const aiResp = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+        const aiResp = await env.AI.run(MODEL_ID, {
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt }
@@ -2695,7 +2695,7 @@ const HTML_CONTENT = [
   '    fetch("/api/night-shift", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ logText: txt, previousLog: nsPrev }) })',
   '      .then(function(r){ return r.json(); })',
   '      .then(function(d){',
-  '        if (d.error) { nsStatus.textContent = d.error; return; }',
+  '        if (d.error) { nsStatus.textContent = d.error + (d.detail ? ": " + d.detail : ""); return; }',
   '        nsStatus.style.display = "none"; nsResult.style.display = "block";',
   '        document.getElementById("ns-headline").textContent = d.headline || "Tonight\\x27s Run";',
   '        document.getElementById("ns-score").textContent = "Score: " + (d.sleepScore != null ? d.sleepScore : "--");',
