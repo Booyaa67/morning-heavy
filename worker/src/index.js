@@ -778,12 +778,24 @@ export default {
             { role: "user", content: userPrompt }
           ],
           temperature: 0.7,
-          max_tokens: 700
+          max_tokens: 1000
         });
 
-        const raw = (aiResp && aiResp.response) ? String(aiResp.response) : "";
-        const match = raw.match(/\{[\s\S]*\}/);
-        const parsed = match ? JSON.parse(match[0]) : { error: "Could not parse story", raw };
+        let parsed = null;
+        if (aiResp && aiResp.response && typeof aiResp.response === "object") {
+          parsed = aiResp.response;
+        } else {
+          const raw =
+            (aiResp && typeof aiResp.response === "string") ? aiResp.response :
+            (aiResp && aiResp.choices && aiResp.choices[0] && aiResp.choices[0].message && aiResp.choices[0].message.content) ? aiResp.choices[0].message.content :
+            JSON.stringify(aiResp || "");
+          const match = raw.match(/\{[\s\S]*\}/);
+          if (match) {
+            parsed = JSON.parse(match[0]);
+          } else {
+            parsed = { error: "Could not parse story", detail: raw.slice(0, 200) };
+          }
+        }
 
         return new Response(JSON.stringify(parsed), {
           headers: { "Content-Type": "application/json" }
