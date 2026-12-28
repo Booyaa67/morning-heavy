@@ -772,7 +772,7 @@ export default {
           ? `Previous day: "${previousLog}"\nNew replayed day with tweak: "${logText}"\nHighlight what improved.`
           : `Today's real log: "${logText}"`;
 
-        const aiResp = await env.AI.run(MODEL_ID, {
+        const aiResp = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt }
