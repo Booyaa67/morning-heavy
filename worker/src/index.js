@@ -1354,8 +1354,6 @@ export default {
     }
 
     if (url.pathname === '/api/morning-reading' && request.method === 'POST') {
-      const auth = await requireAuth(request, env);
-      if (auth.response) return auth.response;
       try {
         const body = await request.json().catch(() => ({}));
         const validCats = Array.isArray(body.categories) && body.categories.length > 0
