@@ -401,6 +401,21 @@ async function checkAndIncrementQuota(email, feature, env) {
   return { ok: true, isUnlimited: false, record, usage, response: null };
 }
 
+async function verifyShopifyWebhook(rawBody, hmacHeader, secret) {
+  if (!hmacHeader || !secret) return false;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(rawBody));
+  const computed = btoa(String.fromCharCode(...new Uint8Array(sig)));
+  return computed === hmacHeader.trim();
+}
+
 async function requireAuth(request, env) {
   const user = await getSessionUser(request, env);
   if (!user) {
@@ -529,6 +544,64 @@ export default {
           Location: "/",
           "Set-Cookie": `mh_session=${encodeURIComponent(sessionToken)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
         },
+      });
+    }
+
+    // --- Shopify Webhook: Automatic Club Member & E1001 Entitlements ---
+    if (request.method === 'POST' && url.pathname === '/api/shopify/webhook') {
+      const secret = env.SHOPIFY_WEBHOOK_SECRET || "";
+      const hmac = request.headers.get("X-Shopify-Hmac-Sha256") || "";
+      const topic = request.headers.get("X-Shopify-Topic") || "";
+      const rawBody = await request.text();
+
+      const valid = await verifyShopifyWebhook(rawBody, hmac, secret);
+      if (!valid) {
+        return new Response(JSON.stringify({ ok: false, error: "Invalid HMAC signature" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      let payload;
+      try {
+        payload = JSON.parse(rawBody);
+      } catch {
+        return new Response(JSON.stringify({ ok: false, error: "Invalid JSON" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const email = String(payload.email || (payload.customer && payload.customer.email) || "").trim().toLowerCase();
+      if (!email || !env.SCHEDULES) {
+        return new Response(JSON.stringify({ ok: true, skipped: true, reason: "No email" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const existing = await getUserRecord(email, env);
+      const items = Array.isArray(payload.line_items) ? payload.line_items : [];
+      const hasE1001 = items.some((li) => /e1001/i.test(String(li.title || "") + " " + String(li.sku || "")));
+      const hasClub = items.some((li) => /club|member/i.test(String(li.title || "") + " " + String(li.sku || "")));
+
+      const updated = {
+        tier: existing.tier,
+        e1001Owner: existing.e1001Owner,
+        shopifyCustomerId: (payload.customer && payload.customer.id) ? String(payload.customer.id) : existing.shopifyCustomerId,
+      };
+
+      if (topic === "orders/paid" || topic === "orders/create") {
+        if (hasE1001) updated.e1001Owner = true;
+        if (hasClub) updated.tier = "club_member";
+      } else if (topic === "orders/cancelled" || topic === "refunds/create") {
+        if (hasClub && !updated.e1001Owner) updated.tier = "free";
+      }
+
+      await env.SCHEDULES.put("user:" + email, JSON.stringify(updated));
+      return new Response(JSON.stringify({ ok: true, email, topic, updated }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
       });
     }
 
