@@ -694,7 +694,7 @@ void showStatusOverlay(const char* msg) {
   tft.setCursor(36, 26);
   tft.print(msg);
   tft.setTextColor(TFT_BLACK, TFT_WHITE);
-  tft.display();
+  tft.update();
 }
 
 void drawScreenSaver() {
