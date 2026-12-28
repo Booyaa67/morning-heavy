@@ -12,7 +12,7 @@
 
 // --- Web App, OTA & Time Configuration ---
 #define WEB_APP_URL         "https://sleep.morningheavy.com"
-#define CURRENT_VERSION     "2.1.36"
+#define CURRENT_VERSION     "2.1.39"
 #define GITHUB_VERSION_URL  "https://github.com/Booyaa67/morning-heavy/releases/download/latest/version.json"
 #define GITHUB_FIRMWARE_URL "https://github.com/Booyaa67/morning-heavy/releases/download/latest/firmware.bin"
 
@@ -600,6 +600,8 @@ void fetchMorningReading() {
         int qIdx = esp_random() % quotes.size();
         readingText = quotes[qIdx]["text"].as<String>();
         readingCite = quotes[qIdx]["cite"].as<String>();
+        liveQuoteText = readingText;
+        liveQuoteCite = readingCite;
         Serial.println("Fetched live morning reading from Cloudflare Worker.");
       }
     }
@@ -684,6 +686,16 @@ void drawRow(int y, const char* title, const char* sub, const String& timeStr) {
   tft.drawLine(30, y + 36, 770, y + 36, TFT_BLACK);
 }
 
+
+void showStatusOverlay(const char* msg) {
+  tft.fillRect(20, 12, 760, 44, TFT_BLACK);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.setTextSize(2);
+  tft.setCursor(36, 26);
+  tft.print(msg);
+  tft.setTextColor(TFT_BLACK, TFT_WHITE);
+  tft.display();
+}
 
 void drawScreenSaver() {
   tft.fillScreen(TFT_WHITE);
@@ -1023,9 +1035,14 @@ void loop() {
     } else if (!greenLongHandled && (nowMs - greenPressStart >= LONG_PRESS_MS)) {
       greenLongHandled = true;
       beepDouble();
+      showStatusOverlay("Syncing schedule, quote & art...");
       Serial.println("Long press Green: forcing KV relay sync...");
       pullScheduleFromRelay();
       fetchScreenSaverMeta();
+      fetchMorningReading();
+      fetchDailyArt();
+      beepDouble();
+      showStatusOverlay("Sync complete! Updating screen...");
       lastRefreshTime = nowMs;
       renderScreen();
     }
@@ -1082,7 +1099,7 @@ void loop() {
           if (botmText.length() == 0 || botmLoadedWeek != targetWeek) {
             fetchBotmWeek();
           }
-          if (botmText.length() == 0) fetchMorningReading();
+          fetchMorningReading();
   fetchDailyArt();
   fetchShuffleWords();
         }

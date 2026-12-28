@@ -123,6 +123,77 @@ async function generateDailyBitmap(env, forceRefresh = false) {
     : { artPrompt: "calm river with rising sun over rolling hills" };
   const prompt = String(dailyPair?.artPrompt || "").toLowerCase();
 
+  // Generate custom line-art directly from the quote's artPrompt via Workers AI
+  let drewAiArt = false;
+  if (env.AI && prompt.length > 0) {
+    try {
+      const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages: [
+          {
+            role: "system",
+            content: "Output ONLY raw SVG primitive tags (<line>, <circle>, <rect>) in a 240x120 coordinate space (x: 10..230, y: 10..110). Use 6 to 14 simple tags. No markdown, no prose, no <svg> wrapper."
+          },
+          {
+            role: "user",
+            content: "Draw a clean black-and-white line-art illustration of: " + prompt
+          }
+        ],
+        max_tokens: 350
+      });
+      const svg = String(aiRes?.response || "");
+      let count = 0;
+
+      // <line x1="" y1="" x2="" y2="" />
+      for (const m of svg.matchAll(/<line\b[^>]*>/gi)) {
+        const tag = m[0];
+        const x1 = parseFloat((tag.match(/x1="([^"]+)"/i) || [])[1]);
+        const y1 = parseFloat((tag.match(/y1="([^"]+)"/i) || [])[1]);
+        const x2 = parseFloat((tag.match(/x2="([^"]+)"/i) || [])[1]);
+        const y2 = parseFloat((tag.match(/y2="([^"]+)"/i) || [])[1]);
+        if ([x1, y1, x2, y2].every(Number.isFinite)) {
+          drawLine(x1, y1, x2, y2, 2);
+          count++;
+        }
+      }
+
+      // <circle cx="" cy="" r="" />
+      for (const m of svg.matchAll(/<circle\b[^>]*>/gi)) {
+        const tag = m[0];
+        const cx = parseFloat((tag.match(/cx="([^"]+)"/i) || [])[1]);
+        const cy = parseFloat((tag.match(/cy="([^"]+)"/i) || [])[1]);
+        const r = parseFloat((tag.match(/r="([^"]+)"/i) || [])[1]);
+        if ([cx, cy, r].every(Number.isFinite) && r > 0) {
+          drawCircle(cx, cy, r, 2);
+          count++;
+        }
+      }
+
+      // <rect x="" y="" width="" height="" />
+      for (const m of svg.matchAll(/<rect\b[^>]*>/gi)) {
+        const tag = m[0];
+        const x = parseFloat((tag.match(/\bx="([^"]+)"/i) || [])[1]);
+        const y = parseFloat((tag.match(/\by="([^"]+)"/i) || [])[1]);
+        const w = parseFloat((tag.match(/width="([^"]+)"/i) || [])[1]);
+        const h = parseFloat((tag.match(/height="([^"]+)"/i) || [])[1]);
+        if ([x, y, w, h].every(Number.isFinite) && w > 0 && h > 0) {
+          drawLine(x, y, x + w, y, 2);
+          drawLine(x + w, y, x + w, y + h, 2);
+          drawLine(x + w, y + h, x, y + h, 2);
+          drawLine(x, y + h, x, y, 2);
+          count++;
+        }
+      }
+
+      if (count >= 4) {
+        drewAiArt = true;
+      }
+    } catch (_) {}
+  }
+
+  if (drewAiArt) {
+    return buf;
+  }
+
   let scene = "river";
   if (prompt.includes("sail") || prompt.includes("ocean") || prompt.includes("sea")) scene = "sailboat";
   else if (prompt.includes("coffee") || prompt.includes("cup") || prompt.includes("tea")) scene = "coffee";
@@ -135,10 +206,7 @@ async function generateDailyBitmap(env, forceRefresh = false) {
     scene = ["river", "mountains", "sailboat", "pines", "coffee", "moon"][dayIdx];
   }
 
-  if (forceRefresh) {
-    const scenes = ["river", "mountains", "sailboat", "pines", "coffee", "moon"];
-    scene = scenes[Math.floor(Math.random() * scenes.length)];
-  }
+
 
   if (scene === "river") {
     // Rising sun behind hills
