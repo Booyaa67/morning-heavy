@@ -46,7 +46,7 @@ async function getDailyQuoteAndArtPrompt(env, forceRefresh = false) {
   return parsed;
 }
 
-async function generateDailyBitmap(env) {
+async function generateDailyBitmap(env, forceRefresh = false) {
   const buf = new Uint8Array(ART_BYTES);
   const setPixel = (x, y) => {
     const ix = Math.round(x), iy = Math.round(y);
@@ -119,7 +119,7 @@ async function generateDailyBitmap(env) {
   };
 
   const dailyPair = typeof getDailyQuoteAndArtPrompt === "function"
-    ? await getDailyQuoteAndArtPrompt(env, false)
+    ? await getDailyQuoteAndArtPrompt(env, forceRefresh)
     : { artPrompt: "calm river with rising sun over rolling hills" };
   const prompt = String(dailyPair?.artPrompt || "").toLowerCase();
 
@@ -133,6 +133,11 @@ async function generateDailyBitmap(env) {
   else {
     const dayIdx = Math.floor(Date.now() / 86400000) % 6;
     scene = ["river", "mountains", "sailboat", "pines", "coffee", "moon"][dayIdx];
+  }
+
+  if (forceRefresh) {
+    const scenes = ["river", "mountains", "sailboat", "pines", "coffee", "moon"];
+    scene = scenes[Math.floor(Math.random() * scenes.length)];
   }
 
   if (scene === "river") {
@@ -1335,10 +1340,10 @@ export default {
     }
 
     if (url.pathname === '/api/daily-art' && request.method === 'GET') {
-      const forceRefresh = url.searchParams.get('refresh') === '1';
+      const forceRefresh = url.searchParams.get('refresh') === '1' || url.searchParams.has('t');
       let data = (!forceRefresh && env.SCHEDULES) ? await env.SCHEDULES.get('daily:art:v2', { type: 'arrayBuffer' }) : null;
       if (!data) {
-        const generated = await generateDailyBitmap(env);
+        const generated = await generateDailyBitmap(env, forceRefresh);
         if (env.SCHEDULES) {
           await env.SCHEDULES.put('daily:art:v2', generated.buffer, { expirationTtl: 172800 });
         }
