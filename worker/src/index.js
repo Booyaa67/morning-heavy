@@ -1040,7 +1040,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || req.url.includes('/api/')) return;
+  if (req.method !== 'GET' || !req.url.startsWith('http') || req.url.includes('/api/')) return;
   e.respondWith(
     fetch(req)
       .then((res) => {
@@ -2895,7 +2895,7 @@ const HTML_CONTENT = [
   '          deferredPrompt = null;',
   '          btn.style.display = "none";',
   '        } else if (isIOS) {',
-  '          alert("To install Morning Heavy on your iPhone:\n1. Tap the Share button in Safari\n2. Scroll down and tap \"Add to Home Screen\"");',
+  '          alert("To install Morning Heavy on your iPhone: 1. Tap Share in Safari. 2. Tap Add to Home Screen.");',
   '        } else {',
   '          alert("To install Morning Heavy:\\n• Safari (Mac): File → Add to Dock\\n• Chrome/Edge: Click the Install icon in the address bar (or Menu → Install app)");',
   '        }',
