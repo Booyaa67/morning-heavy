@@ -991,6 +991,77 @@ export default {
     const MODEL_ID = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
     // API: Real-Time Morning Quiet-Hours Reading Generator (Zero Storage)
+    // PWA Web App Manifest
+    if (url.pathname === '/manifest.json' && request.method === 'GET') {
+      const manifest = {
+        name: "Morning Heavy",
+        short_name: "Morning Heavy",
+        description: "Circadian Rest Companion & E1001 Dashboard",
+        start_url: "/",
+        display: "standalone",
+        background_color: "#090d16",
+        theme_color: "#090d16",
+        icons: [
+          {
+            src: "https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any maskable"
+          },
+          {
+            src: "https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any maskable"
+          }
+        ]
+      };
+      return new Response(JSON.stringify(manifest, null, 2), {
+        headers: {
+          "Content-Type": "application/manifest+json; charset=utf-8",
+          "Cache-Control": "public, max-age=86400"
+        }
+      });
+    }
+
+    // PWA Service Worker (network-first so live data & quotes stay fresh)
+    if (url.pathname === '/sw.js' && request.method === 'GET') {
+      const sw = `
+const CACHE_NAME = 'mh-pwa-v1';
+self.addEventListener('install', (e) => {
+  self.skipWaiting();
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET' || req.url.includes('/api/')) return;
+  e.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res && res.status === 200 && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
+  );
+});
+`;
+      return new Response(sw.trim(), {
+        headers: {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-cache"
+        }
+      });
+    }
+
     if (url.pathname === '/api/daily-art/debug' && request.method === 'GET') {
       if (!env.AI) {
         return new Response(JSON.stringify({ ok: false, error: "env.AI binding missing" }), {
@@ -1636,6 +1707,12 @@ const HTML_CONTENT = [
   '  <meta charset="UTF-8">',
   '  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">',
   '  <title>Morning Heavy - Circadian Rest Companion</title>',
+  '  <link rel="manifest" href="/manifest.json">',
+  '  <meta name="theme-color" content="#090d16">',
+  '  <meta name="apple-mobile-web-app-capable" content="yes">',
+  '  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+  '  <meta name="apple-mobile-web-app-title" content="Morning Heavy">',
+  '  <link rel="apple-touch-icon" href="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781">',
   '  <link rel="icon" type="image/png" href="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781">',
   '  <style>',
   '    :root { --bg: #090d16; --card-bg: #111827; --border: #1f293d; --accent: #38bdf8; --morning: #fbbf24; --text: #f1f5f9; --text-muted: #94a3b8; }',
@@ -2793,6 +2870,7 @@ const HTML_CONTENT = [
   '  });',
   '})();',
   '</script>',
+  '  <script>if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {})); }</script>',
   '</body>',
   '</html>'
 ].join('\n');
