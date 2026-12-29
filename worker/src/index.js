@@ -1,3 +1,4 @@
+import { LOGOS } from './logos.js';
 const ART_WIDTH = 240;
 const ART_HEIGHT = 120;
 const ART_BYTES = (ART_WIDTH * ART_HEIGHT) / 8;
@@ -991,6 +992,25 @@ export default {
     const MODEL_ID = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
     // API: Real-Time Morning Quiet-Hours Reading Generator (Zero Storage)
+    // Embedded Morning Heavy Logo Assets (no external URL dependency)
+    const logoMap = {
+      '/favicon.ico': LOGOS.favicon32,
+      '/favicon-32.png': LOGOS.favicon32,
+      '/logo.png': LOGOS.logo128,
+      '/apple-touch-icon.png': LOGOS.apple180,
+      '/icon-192.png': LOGOS.icon192,
+      '/icon-512.png': LOGOS.icon512,
+    };
+    if (logoMap[url.pathname] && request.method === 'GET') {
+      const bin = Uint8Array.from(atob(logoMap[url.pathname]), c => c.charCodeAt(0));
+      return new Response(bin, {
+        headers: {
+          "Content-Type": "image/png",
+          "Cache-Control": "public, max-age=31536000, immutable"
+        }
+      });
+    }
+
     // PWA Web App Manifest
     if (url.pathname === '/manifest.json' && request.method === 'GET') {
       const manifest = {
@@ -1003,13 +1023,13 @@ export default {
         theme_color: "#090d16",
         icons: [
           {
-            src: "https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781",
+            src: "/icon-192.png",
             sizes: "192x192",
             type: "image/png",
             purpose: "any maskable"
           },
           {
-            src: "https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781",
+            src: "/icon-512.png",
             sizes: "512x512",
             type: "image/png",
             purpose: "any maskable"
@@ -1099,7 +1119,7 @@ self.addEventListener('fetch', (e) => {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Morning Heavy — Book of the Month</title>
-  <link rel="icon" type="image/png" href="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781">
+  <link rel="icon" type="image/png" href="/favicon-32.png">
   <style>
     :root {
       --bg: #f6f4ef;
@@ -1227,7 +1247,7 @@ self.addEventListener('fetch', (e) => {
   <div class="progress-bar" id="progressBar"></div>
   <div class="topbar">
     <div style="display:flex;align-items:center;gap:14px;"><a href="/" class="btn" style="text-decoration:none;">← Back</a>
-      <img src="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781" alt="Morning Heavy" style="width:22px;height:22px;border-radius:5px;vertical-align:middle;margin:0 8px 0 12px;" /><a href="/" class="brand" style="text-decoration:none;">Morning Heavy · Book Club</a></div>
+      <img src="/logo.png" alt="Morning Heavy" style="width:22px;height:22px;border-radius:5px;vertical-align:middle;margin:0 8px 0 12px;" /><a href="/" class="brand" style="text-decoration:none;">Morning Heavy · Book Club</a></div>
     <div class="controls">
       <button class="btn" id="fontDown" title="Smaller text">A-</button>
       <button class="btn" id="fontUp" title="Larger text">A+</button>
@@ -1712,8 +1732,8 @@ const HTML_CONTENT = [
   '  <meta name="apple-mobile-web-app-capable" content="yes">',
   '  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
   '  <meta name="apple-mobile-web-app-title" content="Morning Heavy">',
-  '  <link rel="apple-touch-icon" href="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781">',
-  '  <link rel="icon" type="image/png" href="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781">',
+  '  <link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+  '  <link rel="icon" type="image/png" href="/favicon-32.png">',
   '  <style>',
   '    :root { --bg: #090d16; --card-bg: #111827; --border: #1f293d; --accent: #38bdf8; --morning: #fbbf24; --text: #f1f5f9; --text-muted: #94a3b8; }',
   '    * { box-sizing: border-box; }',
@@ -1858,7 +1878,7 @@ const HTML_CONTENT = [
   '    <header>',
   '      <div class="header-top">',
   '        <a href="https://sleep.morningheavy.com" class="logo-container" title="Morning Heavy App Home">',
-  '          <img src="https://cdn.shopify.com/s/files/1/0778/9520/5095/files/Morning_Heavy_Logo.png?v=1771097781" alt="Morning Heavy" class="logo-img">',
+  '          <img src="/logo.png" alt="Morning Heavy" class="logo-img">',
   '          <span>Morning Heavy</span>',
   '        </a>',
   '        <div class="badge"><span>●</span> Privacy-First Sync</div>',
